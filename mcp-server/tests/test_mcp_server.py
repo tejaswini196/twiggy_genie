@@ -247,3 +247,39 @@ async def test_mcp_all_eight_tools_and_user_isolation(live_stack) -> None:
                 cancelled = await session_a.call_tool("cancel_order", {"order_id": order_id, "reason": "Test cancel"})
                 assert not cancelled.is_error
                 assert _parse_tool_result(cancelled)["status"] == "CANCELLED"
+
+
+def test_mcp_render_host_allowed_and_unapproved_host_rejected(live_stack) -> None:
+    from starlette.testclient import TestClient
+    from api_client import CommerceAPIClient
+
+    token = _create_eval_token(live_stack["commerce_url"])
+    mcp_app = create_mcp_app(api_client=CommerceAPIClient(base_url=live_stack["commerce_url"]))
+    init_payload = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "host-check", "version": "1.0.0"},
+        },
+    }
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json, text/event-stream",
+    }
+
+    with TestClient(
+        create_mcp_app(api_client=CommerceAPIClient(base_url=live_stack["commerce_url"])),
+        base_url="https://twiggy-genie-mcp-u22u.onrender.com",
+    ) as ok_client:
+        ok_res = ok_client.post("/mcp", json=init_payload, headers=headers)
+        assert ok_res.status_code == 200, ok_res.text
+
+    with TestClient(
+        create_mcp_app(api_client=CommerceAPIClient(base_url=live_stack["commerce_url"])),
+        base_url="https://evil.example.com",
+    ) as bad_client:
+        bad_res = bad_client.post("/mcp", json=init_payload, headers=headers)
+        assert bad_res.status_code == 421, bad_res.text

@@ -69,11 +69,15 @@ def create_app(
     settings = get_mcp_settings()
     mcp = create_mcp_server(api_client)
 
+    default_hosts = "127.0.0.1:*,localhost:*,twiggy-genie-mcp-u22u.onrender.com"
     allowed_hosts = [
         h.strip()
-        for h in os.environ.get("MCP_ALLOWED_HOSTS", "127.0.0.1:*,localhost:*").split(",")
+        for h in os.environ.get("MCP_ALLOWED_HOSTS", default_hosts).split(",")
         if h.strip()
     ]
+    if "twiggy-genie-mcp-u22u.onrender.com" not in allowed_hosts:
+        allowed_hosts.append("twiggy-genie-mcp-u22u.onrender.com")
+
     transport_security = TransportSecuritySettings(
         enable_dns_rebinding_protection=not disable_dns_rebinding,
         allowed_hosts=allowed_hosts,
