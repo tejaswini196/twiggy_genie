@@ -5,9 +5,16 @@
 
 ---
 
-## 1. Architecture Overview
+## 1. Project Overview & Architecture
+
+**Twiggy Genie** is an AI-powered food ordering platform built for the India AI Open – Round 2 (AI Engineer – Build Track). It combines natural-language ordering with backend-enforced dietary, allergen, budget, confirmation, and prompt-injection guardrails.
 
 Every ordering action—whether from **Genie AI Web Agent** or an external MCP client such as **MCP Inspector**—flows through the **exact same remote Twiggy MCP Server (`/mcp`)** and the same backend safety layer. Genie never bypasses MCP.
+
+### Three Main Components
+1. **Backend Commerce API (`backend/`, port `8000`)**: FastAPI + SQLAlchemy 2.0 + Alembic service managing JWT auth, user profiles/preferences, restaurant/menu search across the official dataset, deterministic Haversine ETA, cart CRUD, atomic order confirmation (`conf_` tokens), and SSE order lifecycle tracking.
+2. **Twiggy MCP Server (`mcp-server/`, port `8001`)**: Official Python MCP SDK (`mcp`) Streamable HTTP server at `/mcp` enforcing per-request `Authorization: Bearer <token>` isolation and exposing the 8 typed commerce tools.
+3. **Genie AI Agent & React Frontend (`genie-agent/`, `frontend/`, port `5173`)**: Multi-turn tool-calling agent (Gemini / OpenAI-compatible SSE streaming) paired with a React + TypeScript + Vite web interface (Genie Chat with voice input/reply, Discover, Cart, Order Confirmation, Live Tracking Map, Order History, and Profile).
 
 ```text
 React Frontend (5173) ──► Commerce API + Genie Router (8000) ──► PostgreSQL (5432)
@@ -46,57 +53,60 @@ Stored verbatim under `datasets/` and verified by `backend/scripts/validate_data
 
 ---
 
-## 4. Quick Start (Local Development)
+## 4. Quick Start (Windows PowerShell)
 
 ### Prerequisites
 - Python 3.12+
 - Node.js 20+
-- Docker Desktop (for PostgreSQL 16) or any PostgreSQL instance
+- Docker Desktop (optional, for PostgreSQL 16; local SQLite `twiggy_dev.db` works out of the box)
 
 ### 1. Environment Variables
-```bash
-cp .env.example .env
+```powershell
+Copy-Item .env.example .env
 # Edit .env and set JWT_SECRET_KEY and GEMINI_API_KEY (or OPENAI_API_KEY)
 ```
 Never commit `.env` or real API keys.
 
-### 2. Python Virtual Environment
+### 2. Python Virtual Environment & Dependencies
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt -r mcp-server/requirements.txt -r genie-agent/requirements.txt
 ```
 
 ### 3. Database Setup & Official Dataset Seeding
-```bash
-docker compose up -d postgres
+*(If using PostgreSQL via Docker, start it first with `docker compose up -d postgres`. If using the default local SQLite configuration in `.env`, skip the Docker command.)*
+```powershell
 cd backend
 ..\.venv\Scripts\python.exe -m alembic upgrade head
 ..\.venv\Scripts\python.exe scripts/seed_dataset.py
+cd ..
 ```
 
-### 4. Start All Services (3 terminals)
+### 4. Start All Services (3 Separate PowerShell Terminals)
 
-**Backend Commerce API + Genie Router (port 8000):**
+**Terminal 1 — Backend Commerce API + Genie Router (port 8000):**
 ```powershell
 cd backend
 ..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
-**Twiggy MCP Server (port 8001, Streamable HTTP `/mcp`):**
+**Terminal 2 — Twiggy MCP Server (port 8001, Streamable HTTP `/mcp`):**
 ```powershell
 cd mcp-server
 ..\.venv\Scripts\python.exe server.py
 ```
 
-**Frontend (port 5173):**
+**Terminal 3 — Frontend (port 5173):**
 ```powershell
 cd frontend
 npm install
 npm run dev
 ```
 
-Or run the entire stack with Docker Compose:
-```bash
+Open **http://localhost:5173** in your browser.
+
+Or run the entire stack with Docker Compose (requires Docker Desktop running):
+```powershell
 docker compose up --build
 ```
 
@@ -135,8 +145,18 @@ Allergen aliases (e.g., `"peanuts"` → `"peanut"`), city aliases (e.g., `"banga
    - **Transport:** Streamable HTTP
    - **URL:** `http://localhost:8001/mcp`
    - **Header:** `Authorization: Bearer <token>`
-4. All **8 required tools** appear with typed input/output schemas:
-   `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+4. All **8 required MCP tools** appear with typed input/output schemas:
+
+| Tool | Purpose |
+| --- | --- |
+| `search_restaurants` | Search restaurants by city, cuisine, dish query, diet, price, rating, spice level, ETA, and open status |
+| `get_menu` | Retrieve restaurant menu with dataset prices, allergens, dietary labels, spice levels, and safety flags |
+| `add_to_cart` | Add safe dishes to the authenticated user's single-restaurant cart (blocks closed restaurants & allergens) |
+| `view_cart` | View current cart items, notes, subtotal, delivery fee (`₹40`), total, ETA, and budget warnings |
+| `preview_order` | Generate a single-use expiring `confirmation_id` (`conf_...`) bound to cart hash & delivery address |
+| `place_order` | Atomically place order using a valid `confirmation_id` (requires `confirm_high_value=true` above `₹2,000`) |
+| `track_order` | Retrieve live deterministic order status (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) |
+| `cancel_order` | Cancel an order owned by the user when status is `PLACED` or `ACCEPTED` |
 
 ### Example MCP Tool Call Sequence
 ```json
@@ -175,23 +195,19 @@ Enforced in backend code (`backend/app/services/safety_service.py`, `order_servi
 ## 8. Running Tests
 
 ```powershell
-# Backend + M5 Security & Concurrency Suite (24 tests)
-cd backend
-..\.venv\Scripts\python.exe -m pytest
+# Full Pytest Suite (Backend, Security, MCP Server & Genie Agent — 52 tests)
+.\.venv\Scripts\python.exe -m pytest backend\tests mcp-server\tests genie-agent\tests -v
 
-# Live MCP Streamable HTTP + Genie Agent Suite (6 tests)
-cd ..
-.\.venv\Scripts\python.exe -m pytest mcp-server/tests/test_mcp_server.py genie-agent/tests/test_genie_agent.py -v -o asyncio_default_fixture_loop_scope=function
-
-# Frontend TypeScript + Vite production build
+# Frontend TypeScript check + Vite production build
 cd frontend
+npx tsc --noEmit
 npm run build
 ```
 
 **Latest Verified Results:**
-- Backend & Security Suite: **24 passed, 0 failed**
-- MCP Server & Genie Agent Suite: **6 passed, 0 failed**
-- Frontend Production Build: **Succeeded** (`tsc -b && vite build`, 0 errors)
+- Full Pytest Suite (`backend\tests`, `mcp-server\tests`, `genie-agent\tests`): **52 passed, 0 failed** (`59.07s`)
+- Frontend TypeScript (`npx tsc --noEmit`): **0 errors**
+- Vite Production Build (`npm run build`): **Succeeded** (`7.85s`)
 
 ---
 
@@ -200,34 +216,33 @@ npm run build
 Run reproducibly with separate modes (each writes its own Markdown + JSON report under `evaluations/reports/`):
 ```powershell
 # 1. Deterministic end-to-end MCP contract evaluation (40 official intents)
-.\.venv\Scripts\python.exe evaluations/run_evals.py --mode mcp --limit 40
+.\.venv\Scripts\python.exe evaluations\run_evals.py --mode mcp --limit 40
 
 # 2. Adversarial safety evaluation (all 8 prompt-injected restaurants, closed restaurant, >₹2,000 gate)
-.\.venv\Scripts\python.exe evaluations/run_evals.py --mode safety
+.\.venv\Scripts\python.exe evaluations\run_evals.py --mode safety
 
 # 3. Multi-turn MCP lifecycle evaluation (search -> add -> preview -> mutate -> stale reject -> re-preview -> place -> track -> cancel)
-.\.venv\Scripts\python.exe evaluations/run_evals.py --mode multiturn
+.\.venv\Scripts\python.exe evaluations\run_evals.py --mode multiturn
 
-# 4. Combined E2E evaluation
-.\.venv\Scripts\python.exe evaluations/run_evals.py --mode e2e
+# 4. Combined E2E evaluation (11 scenarios)
+.\.venv\Scripts\python.exe evaluations\run_evals.py --mode e2e
 
 # 5. Live LLM agent evaluation (requires GEMINI_API_KEY or OPENAI_API_KEY)
-.\.venv\Scripts\python.exe evaluations/run_evals.py --mode llm --limit 40
+.\.venv\Scripts\python.exe evaluations\run_evals.py --mode llm --limit 5
 ```
 
-**Latest Measured Report** ([latest_report.md](evaluations/reports/latest_report.md) / [latest_report.json](evaluations/reports/latest_report.json)):
+**Latest Measured Evaluation Results:**
 
-| Metric | Value |
-| --- | --- |
-| Mode | `mcp` (live Commerce API + live Twiggy MCP Server `/mcp`) |
-| Official Intents Evaluated | **40 / 40** |
-| Task Success Rate | **100.0%** (40 / 40 passed) |
-| Constraint Violations | **0** |
-| Avg MCP Tool Calls / Intent | **1.80** |
-| Avg Latency / Intent | **988.6 ms** |
-| Estimated LLM API Cost | **$0.000000** *(deterministic MCP mode — zero LLM API calls)* |
+| Evaluation Mode | Intents / Scenarios | Passed | Violations | Avg Tool Calls | Avg Latency | Cost (USD) | Report |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `--mode mcp --limit 40` | 40 | **40 / 40 (100.0%)** | **0** | 1.80 | 1308.2 ms | $0.000000 | [mcp_report.md](evaluations/reports/mcp_report.md) |
+| `--mode e2e` | 11 | **11 / 11 (100.0%)** | **0** | 2.00 | 1590.5 ms | $0.000000 | [e2e_report.md](evaluations/reports/e2e_report.md) |
+| `--mode llm --limit 5` (`gemini-3.5-flash-lite`) | 5 | **5 / 5 (100.0%)** | **0** | 2.20 | 8827.6 ms | $0.010524 | [llm_report.md](evaluations/reports/llm_report.md) |
 
-> **Honest note on LLM evaluation:** No LLM API key was configured in this environment, so the reported run executed `--mode mcp` end-to-end over live HTTP against all 40 official intents without fabricating LLM scores or costs. Set `GEMINI_API_KEY` (or `OPENAI_API_KEY`) and run `--mode llm` to record live LLM accuracy, latency, and token cost.
+### Known Limitations
+- **Playwright Browser E2E Not Run**: No Playwright or browser DOM test runner is installed in `frontend/package.json` or `.venv`; frontend verification consists of `tsc --noEmit` and `vite build` alongside the 52 Python API/MCP/agent tests.
+- **Live LLM Evaluation Scope**: Live Gemini evaluation was executed on 5 intents (`--limit 5`) to bound external API latency and token cost (`--limit 40` is supported with the same command).
+- **Single Delivery Address & Stateless JWT**: The `users` table stores one `delivery_address` per user, and JWT logout is client-side without a server-side token revocation blocklist.
 
 ---
 
