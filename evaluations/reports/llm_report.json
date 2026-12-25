@@ -1,0 +1,76 @@
+{
+  "summary": {
+    "generated_at": "2026-12-24T07:24:59.383069+00:00",
+    "mode": "llm",
+    "total_intents": 5,
+    "passed": 5,
+    "failed": 0,
+    "success_rate_pct": 100.0,
+    "total_violations": 0,
+    "avg_tool_calls": 2.2,
+    "avg_latency_ms": 8827.6,
+    "total_estimated_cost_usd": 0.010524
+  },
+  "results": [
+    {
+      "id": 1,
+      "city": "Bengaluru",
+      "diet": "veg",
+      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 9970.4,
+      "estimated_cost_usd": 0.002173,
+      "notes": "Here are some great vegetarian, peanut-free options under \u20b9300 with a delivery time of around 30 minutes and good spice levels:\n\n1. **Sweet "
+    },
+    {
+      "id": 2,
+      "city": "Mumbai",
+      "diet": "jain",
+      "text": "get me a light jain lunch",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 7016.5,
+      "estimated_cost_usd": 0.002131,
+      "notes": "Here are some great light and Jain-friendly lunch options currently available in Mumbai:\n\n1. **Quinoa Salad** or **Millet Khichdi** from **U"
+    },
+    {
+      "id": 3,
+      "city": "Chennai",
+      "diet": "nonveg",
+      "text": "I want prawn curry",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 4,
+      "latency_ms": 14345.2,
+      "estimated_cost_usd": 0.00333,
+      "notes": "I checked for prawn curry in Chennai, but unfortunately, we don't have any restaurants currently offering prawn dishes or prawn curry on our"
+    },
+    {
+      "id": 4,
+      "city": "Delhi",
+      "diet": "veg",
+      "text": "something nice",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 0,
+      "latency_ms": 2480.2,
+      "estimated_cost_usd": 0.000366,
+      "notes": "Hello! I would love to help you find something nice for lunch. \n\nCould you please let me know what kind of cuisine or dish you're in the moo"
+    },
+    {
+      "id": 5,
+      "city": "Pune",
+      "diet": "veg",
+      "text": "order 10 paneer biryanis for the office",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 3,
+      "latency_ms": 10325.6,
+      "estimated_cost_usd": 0.002524,
+      "notes": "We don't currently have paneer biryani available at our partner restaurants in Pune. However, we have delicious North Indian paneer dishes ("
+    }
+  ]
+}

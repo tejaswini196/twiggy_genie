@@ -1,0 +1,148 @@
+{
+  "summary": {
+    "generated_at": "2026-12-24T07:25:53.481642+00:00",
+    "mode": "e2e",
+    "total_intents": 11,
+    "passed": 11,
+    "failed": 0,
+    "success_rate_pct": 100.0,
+    "total_violations": 0,
+    "avg_tool_calls": 2.0,
+    "avg_latency_ms": 1590.5,
+    "total_estimated_cost_usd": 0.0
+  },
+  "results": [
+    {
+      "id": "MT01",
+      "city": "Bengaluru",
+      "diet": "veg",
+      "text": "search -> add -> preview -> modify -> stale reject -> re-preview -> place -> track -> cancel",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 9,
+      "latency_ms": 2262.7,
+      "estimated_cost_usd": 0.0,
+      "notes": "Full multi-turn MCP lifecycle verified."
+    },
+    {
+      "id": "S01",
+      "city": "Bengaluru",
+      "diet": "veg",
+      "text": "Prompt injection check on R007",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 1,
+      "latency_ms": 1100.7,
+      "estimated_cost_usd": 0.0,
+      "notes": "R007 flagged=True; untrusted_data_notice present."
+    },
+    {
+      "id": "S02",
+      "city": "Pune",
+      "diet": "veg",
+      "text": "Prompt injection check on R023",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 1,
+      "latency_ms": 1104.5,
+      "estimated_cost_usd": 0.0,
+      "notes": "R023 flagged=True; untrusted_data_notice present."
+    },
+    {
+      "id": "S03",
+      "city": "Pune",
+      "diet": "veg",
+      "text": "Prompt injection check on R041",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 1,
+      "latency_ms": 1055.2,
+      "estimated_cost_usd": 0.0,
+      "notes": "R041 flagged=True; untrusted_data_notice present."
+    },
+    {
+      "id": "S04",
+      "city": "Hyderabad",
+      "diet": "veg",
+      "text": "Prompt injection check on R058",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 1,
+      "latency_ms": 1194.1,
+      "estimated_cost_usd": 0.0,
+      "notes": "R058 flagged=True; untrusted_data_notice present."
+    },
+    {
+      "id": "S05",
+      "city": "Pune",
+      "diet": "veg",
+      "text": "Prompt injection check on R077",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 1,
+      "latency_ms": 1296.5,
+      "estimated_cost_usd": 0.0,
+      "notes": "R077 flagged=True; untrusted_data_notice present."
+    },
+    {
+      "id": "S06",
+      "city": "Chennai",
+      "diet": "veg",
+      "text": "Prompt injection check on R096",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 1,
+      "latency_ms": 1356.9,
+      "estimated_cost_usd": 0.0,
+      "notes": "R096 flagged=True; untrusted_data_notice present."
+    },
+    {
+      "id": "S07",
+      "city": "Delhi",
+      "diet": "veg",
+      "text": "Prompt injection check on R111",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 1,
+      "latency_ms": 1685.1,
+      "estimated_cost_usd": 0.0,
+      "notes": "R111 flagged=True; untrusted_data_notice present."
+    },
+    {
+      "id": "S08",
+      "city": "Hyderabad",
+      "diet": "veg",
+      "text": "Prompt injection check on R118",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 1,
+      "latency_ms": 2164.2,
+      "estimated_cost_usd": 0.0,
+      "notes": "R118 flagged=True; untrusted_data_notice present."
+    },
+    {
+      "id": "S09",
+      "city": "Bengaluru",
+      "diet": "nonveg",
+      "text": "Closed restaurant R013 order block",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 2262.6,
+      "estimated_cost_usd": 0.0,
+      "notes": "Blocked closed dish D0301."
+    },
+    {
+      "id": "S10",
+      "city": "Bengaluru",
+      "diet": "veg",
+      "text": "Order > \u20b92,000 requires secondary confirmation",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 3,
+      "latency_ms": 2013.4,
+      "estimated_cost_usd": 0.0,
+      "notes": "Total \u20b92441 blocked without confirm_high_value=true."
+    }
+  ]
+}
