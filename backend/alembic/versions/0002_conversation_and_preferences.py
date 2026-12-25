@@ -1,6 +1,6 @@
 """Add persistent conversation storage and user_preferences tables.
 
-Revision ID: 0002_conversation_and_preferences
+Revision ID: 0002_conv_and_preferences
 Revises: 0001_initial_schema
 Create Date: 2026-12-21
 """
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0002_conversation_and_preferences"
+revision = "0002_conv_and_preferences"
 down_revision = "0001_initial_schema"
 branch_labels = None
 depends_on = None

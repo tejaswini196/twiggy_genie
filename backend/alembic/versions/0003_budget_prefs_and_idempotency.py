@@ -1,7 +1,7 @@
 """Add budget range columns to user_preferences and cart_idempotency_records table.
 
-Revision ID: 0003_budget_prefs_and_idempotency
-Revises: 0002_conversation_and_preferences
+Revision ID: 0003_budget_and_idempotency
+Revises: 0002_conv_and_preferences
 Create Date: 2026-12-21
 """
 from __future__ import annotations
@@ -9,8 +9,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0003_budget_prefs_and_idempotency"
-down_revision = "0002_conversation_and_preferences"
+revision = "0003_budget_and_idempotency"
+down_revision = "0002_conv_and_preferences"
 branch_labels = None
 depends_on = None
 
