@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.cart import Cart
+from app.models.revoked_token import RevokedToken
 from app.models.user import User
 from app.schemas.auth import AuthResponse, LoginRequest, RegisterRequest
 from app.schemas.profile import UserProfileResponse
 from app.security.dependencies import get_current_user
-from app.security.jwt_handler import create_access_token
+from app.security.jwt_handler import create_access_token, decode_access_token
 from app.security.password import hash_password, verify_password
 from app.services.constants import get_city_coordinates
 
@@ -77,4 +81,21 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthResponse:
 @router.get("/me", response_model=UserProfileResponse)
 def get_me(current_user: User = Depends(get_current_user)) -> UserProfileResponse:
     return UserProfileResponse.model_validate(current_user)
+
+
+@router.post("/logout")
+def logout(
+    credentials: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False)),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    if credentials and credentials.credentials:
+        payload = decode_access_token(credentials.credentials)
+        jti = payload.get("jti")
+        exp = payload.get("exp")
+        if isinstance(jti, str) and jti and db.get(RevokedToken, jti) is None:
+            expires_at = datetime.fromtimestamp(int(exp), tz=timezone.utc) if exp else datetime.now(timezone.utc)
+            db.add(RevokedToken(jti=jti, user_id=current_user.id, expires_at=expires_at))
+            db.commit()
+    return {"revoked": True}
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from typing import Any
+import uuid
 
 import jwt
 
@@ -25,6 +26,7 @@ def create_access_token(
     )
     payload: dict[str, Any] = {
         "sub": subject,
+        "jti": uuid.uuid4().hex,
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
     }

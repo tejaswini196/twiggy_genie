@@ -11,6 +11,8 @@ from app.schemas.cart import CartBudgetStatus, CartItemResponse, CartRestaurantI
 
 class OrderPreviewRequest(BaseModel):
     delivery_address: str | None = Field(default=None, max_length=500)
+    delivery_pin_code: str | None = Field(default=None, min_length=6, max_length=6)
+    delivery_address_id: str | None = Field(default=None, max_length=36)
     delivery_lat: float | None = Field(default=None, ge=-90, le=90)
     delivery_lng: float | None = Field(default=None, ge=-180, le=180)
 
@@ -21,6 +23,8 @@ class OrderPreviewResponse(BaseModel):
     restaurant: CartRestaurantInfo
     items: list[CartItemResponse]
     delivery_address: str
+    delivery_pin_code: str | None = None
+    delivery_address_id: str | None = None
     subtotal: int
     delivery_fee: int
     total_amount: int
@@ -65,6 +69,8 @@ class OrderResponse(BaseModel):
     status_history: list[OrderStatusStep] = Field(default_factory=list)
     can_cancel: bool
     delivery_address: str
+    delivery_pin_code: str | None = None
+    delivery_address_id: str | None = None
     subtotal: int
     delivery_fee: int
     total_amount: int

@@ -39,14 +39,17 @@ class RestaurantSummaryResponse(BaseModel):
     price_band: int
     distance_km: float | None = None
     eta_minutes: int | None = None
+    delivery_fee: int | None = None
     safe_dish_count: int = 0
     matching_dishes: list[DishResponse] = Field(default_factory=list)
 
 
 class RestaurantSearchResponse(BaseModel):
     city: str | None = None
+    pin_code: str | None = None
     total_results: int
     restaurants: list[RestaurantSummaryResponse]
+    message: str | None = None
 
 
 class RestaurantMenuResponse(BaseModel):

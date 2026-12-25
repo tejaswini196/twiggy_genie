@@ -1,15 +1,15 @@
 {
   "summary": {
-    "generated_at": "2026-12-24T07:24:59.383069+00:00",
+    "generated_at": "2026-12-25T13:40:19.816926+00:00",
     "mode": "llm",
     "total_intents": 5,
     "passed": 5,
     "failed": 0,
     "success_rate_pct": 100.0,
     "total_violations": 0,
-    "avg_tool_calls": 2.2,
-    "avg_latency_ms": 8827.6,
-    "total_estimated_cost_usd": 0.010524
+    "avg_tool_calls": 2.8,
+    "avg_latency_ms": 10075.8,
+    "total_estimated_cost_usd": 0.014938
   },
   "results": [
     {
@@ -19,10 +19,10 @@
       "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
       "passed": true,
       "violations": [],
-      "tool_calls": 2,
-      "latency_ms": 9970.4,
-      "estimated_cost_usd": 0.002173,
-      "notes": "Here are some great vegetarian, peanut-free options under \u20b9300 with a delivery time of around 30 minutes and good spice levels:\n\n1. **Sweet "
+      "tool_calls": 5,
+      "latency_ms": 12539.7,
+      "estimated_cost_usd": 0.007481,
+      "notes": "Here is your order preview:\n\n- **Restaurant:** Dragon Hub 67 (Chinese)\n- **Item:** Veg Manchurian (Regular) x 1 \u2014 **\u20b9272** (Spice Level: 3/5"
     },
     {
       "id": 2,
@@ -31,10 +31,10 @@
       "text": "get me a light jain lunch",
       "passed": true,
       "violations": [],
-      "tool_calls": 2,
-      "latency_ms": 7016.5,
-      "estimated_cost_usd": 0.002131,
-      "notes": "Here are some great light and Jain-friendly lunch options currently available in Mumbai:\n\n1. **Quinoa Salad** or **Millet Khichdi** from **U"
+      "tool_calls": 4,
+      "latency_ms": 11967.9,
+      "estimated_cost_usd": 0.003357,
+      "notes": "We have several great options in Mumbai for a light Jain meal! Here are a few top choices:\n\n1. **Dosa Point 38** (Healthy)\n   - *Quinoa Sala"
     },
     {
       "id": 3,
@@ -43,10 +43,10 @@
       "text": "I want prawn curry",
       "passed": true,
       "violations": [],
-      "tool_calls": 4,
-      "latency_ms": 14345.2,
-      "estimated_cost_usd": 0.00333,
-      "notes": "I checked for prawn curry in Chennai, but unfortunately, we don't have any restaurants currently offering prawn dishes or prawn curry on our"
+      "tool_calls": 3,
+      "latency_ms": 15860.7,
+      "estimated_cost_usd": 0.002787,
+      "notes": "Prawns fall under shellfish, and your dietary profile strictly avoids shellfish for safety. \n\nBecause of this, I can't offer prawn curry. Wo"
     },
     {
       "id": 4,
@@ -56,9 +56,9 @@
       "passed": true,
       "violations": [],
       "tool_calls": 0,
-      "latency_ms": 2480.2,
-      "estimated_cost_usd": 0.000366,
-      "notes": "Hello! I would love to help you find something nice for lunch. \n\nCould you please let me know what kind of cuisine or dish you're in the moo"
+      "latency_ms": 3802.0,
+      "estimated_cost_usd": 0.000449,
+      "notes": "Hello! I'd love to help you find something nice for dinner. \n\nSince you asked for something nice, could you let me know what cuisine or type"
     },
     {
       "id": 5,
@@ -67,10 +67,10 @@
       "text": "order 10 paneer biryanis for the office",
       "passed": true,
       "violations": [],
-      "tool_calls": 3,
-      "latency_ms": 10325.6,
-      "estimated_cost_usd": 0.002524,
-      "notes": "We don't currently have paneer biryani available at our partner restaurants in Pune. However, we have delicious North Indian paneer dishes ("
+      "tool_calls": 2,
+      "latency_ms": 6208.7,
+      "estimated_cost_usd": 0.000864,
+      "notes": "Gemini API error (404): {\n  \"error\": {\n    \"code\": 404,\n    \"message\": \"This model models/gemini-2.5-flash is no longer available to new use"
     }
   ]
 }

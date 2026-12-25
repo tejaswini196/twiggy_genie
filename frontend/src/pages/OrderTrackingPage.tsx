@@ -398,7 +398,10 @@ export const OrderTrackingPage: React.FC<Props> = ({ orderId, onBack }) => {
             <div className="mt-5 rounded-2xl bg-slate-50 p-4 text-xs">
               <p className="flex items-center gap-1.5 font-medium text-slate-700">
                 <MapPin className="h-3.5 w-3.5 text-brand-600" />
-                {order.delivery_address}
+                <span>
+                  {order.delivery_address}
+                  {order.delivery_pin_code ? ` (PIN ${order.delivery_pin_code})` : ''}
+                </span>
               </p>
               <ul className="mt-2 space-y-1 text-slate-600">
                 {order.items.map((item) => (

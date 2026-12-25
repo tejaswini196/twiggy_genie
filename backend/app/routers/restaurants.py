@@ -28,6 +28,7 @@ def recommend_dishes(
 @router.get("", response_model=RestaurantSearchResponse)
 def list_restaurants(
     city: str | None = Query(default=None),
+    pin_code: str | None = Query(default=None),
     cuisine: str | None = Query(default=None),
     query: str | None = Query(default=None),
     diet: str | None = Query(default=None),
@@ -52,6 +53,7 @@ def list_restaurants(
         db,
         user=user,
         city=city,
+        pin_code=pin_code,
         cuisine=cuisine,
         query=query,
         diet=diet,

@@ -8,6 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.models.revoked_token import RevokedToken
 from app.models.user import User
 from app.security.jwt_handler import decode_access_token
 
@@ -40,6 +41,10 @@ def get_current_user(
     if not isinstance(user_id, str) or not user_id:
         raise _unauthorized("Invalid token subject.")
 
+    jti = payload.get("jti")
+    if isinstance(jti, str) and jti and db.get(RevokedToken, jti) is not None:
+        raise _unauthorized("Token has been revoked.")
+
     user = db.get(User, user_id)
     if user is None:
         raise _unauthorized("User associated with token not found.")
@@ -59,6 +64,9 @@ def get_optional_user(
         return None
     user_id = payload.get("sub")
     if not isinstance(user_id, str) or not user_id:
+        return None
+    jti = payload.get("jti")
+    if isinstance(jti, str) and jti and db.get(RevokedToken, jti) is not None:
         return None
     return db.get(User, user_id)
 

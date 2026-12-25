@@ -9,6 +9,7 @@ from typing import Any
 
 from conversation import ConversationSession, ConversationStore
 from llm_provider import LLMProvider, LLMProviderError, LLMResponse, build_llm_provider
+from location_context import extract_location_updates
 from mcp_client import TwiggyMCPClient
 from prompts import build_system_prompt
 from safety import (
@@ -131,10 +132,19 @@ class GenieAgent:
         pending_conf_before_turn = session.pending_confirmation_id
         high_value_prompted_before_turn = session.high_value_prompted
 
+        loc_updates = extract_location_updates(
+            user_message,
+            saved_addresses=user_profile.get("saved_addresses"),
+        )
+        location_changed = session.update_location_context(loc_updates)
+        if location_changed:
+            pending_conf_before_turn = None
+
         system_prompt = build_system_prompt(
             user_profile,
             order_memory=order_memory,
             preferred_language=preferred_language,
+            location_context=session.location_context,
         )
         user_msg_obj = {"role": "user", "content": user_message}
         session.messages.append(user_msg_obj)
@@ -243,16 +253,39 @@ class GenieAgent:
                 tc.name in _READ_ONLY_TOOLS for tc in llm_resp.tool_calls
             )
             if all_read_only:
+                ro_args_list: list[dict[str, Any]] = []
+                loc_ctx = session.location_context or {}
+                active_pin = loc_ctx.get("delivery_pin_code")
+                active_addr = loc_ctx.get("delivery_address")
+                user_history_text = " ".join(
+                    str(m.get("content", "")) for m in session.messages if m.get("role") == "user"
+                ).lower()
+                saved_pins = {
+                    str(a.get("pin_code", "")) for a in (user_profile.get("saved_addresses") or [])
+                }
                 for tc in llm_resp.tool_calls:
-                    yield {"type": "tool_call", "name": tc.name, "arguments": dict(tc.arguments)}
+                    args = dict(tc.arguments)
+                    if tc.name == "search_restaurants":
+                        if args.get("pin_code"):
+                            req_pin = str(args["pin_code"]).strip()
+                            if req_pin not in user_history_text and req_pin not in saved_pins and req_pin != active_pin:
+                                args.pop("pin_code", None)
+                        elif active_pin and not args.get("city"):
+                            args["pin_code"] = active_pin
+                    elif tc.name == "view_cart":
+                        if active_pin and not args.get("pin_code"):
+                            args["pin_code"] = active_pin
+                        if active_addr and not args.get("delivery_address"):
+                            args["delivery_address"] = active_addr
+                    ro_args_list.append(args)
+                    yield {"type": "tool_call", "name": tc.name, "arguments": args}
                 executions = await asyncio.gather(
                     *(
-                        self.mcp_client.call_tool(bearer_token, tc.name, dict(tc.arguments))
-                        for tc in llm_resp.tool_calls
+                        self.mcp_client.call_tool(bearer_token, tc.name, args)
+                        for tc, args in zip(llm_resp.tool_calls, ro_args_list)
                     )
                 )
-                for tc, execution in zip(llm_resp.tool_calls, executions):
-                    effective_args = dict(tc.arguments)
+                for tc, effective_args, execution in zip(llm_resp.tool_calls, ro_args_list, executions):
                     summary = _summarize_tool_result(tc.name, execution.is_error, execution.data)
                     trace_entry = {
                         "name": tc.name,
@@ -289,28 +322,101 @@ class GenieAgent:
 
             for tc in llm_resp.tool_calls:
                 effective_args = dict(tc.arguments)
+                loc_ctx = session.location_context or {}
+                active_pin = loc_ctx.get("delivery_pin_code")
+                active_addr = loc_ctx.get("delivery_address")
+                active_addr_id = loc_ctx.get("delivery_address_id")
 
-                if tc.name == "preview_order" and effective_args.get("delivery_address"):
-                    override_addr = str(effective_args["delivery_address"]).strip()
-                    user_history_text = " ".join(
-                        str(m.get("content", "")) for m in session.messages if m.get("role") == "user"
-                    ).lower()
-                    if override_addr and override_addr.lower() not in user_history_text:
+                user_history_text = " ".join(
+                    str(m.get("content", "")) for m in session.messages if m.get("role") == "user"
+                ).lower()
+
+                if tc.name == "search_restaurants":
+                    if effective_args.get("pin_code"):
+                        req_pin = str(effective_args["pin_code"]).strip()
+                        saved_pins = {
+                            str(a.get("pin_code", "")) for a in (user_profile.get("saved_addresses") or [])
+                        }
+                        if req_pin not in user_history_text and req_pin not in saved_pins and req_pin != active_pin:
+                            effective_args.pop("pin_code", None)
+                    elif active_pin and not effective_args.get("city"):
+                        effective_args["pin_code"] = active_pin
+
+                if tc.name == "add_to_cart" and active_pin and not effective_args.get("delivery_pin_code"):
+                    effective_args["delivery_pin_code"] = active_pin
+
+                if tc.name == "view_cart":
+                    if active_pin and not effective_args.get("pin_code"):
+                        effective_args["pin_code"] = active_pin
+                    if active_addr and not effective_args.get("delivery_address"):
+                        effective_args["delivery_address"] = active_addr
+
+                if tc.name in ("track_order", "cancel_order") and session.last_order_id and not effective_args.get("order_id"):
+                    effective_args["order_id"] = session.last_order_id
+
+                if tc.name == "preview_order":
+                    if effective_args.get("delivery_address"):
+                        override_addr = str(effective_args["delivery_address"]).strip()
+                        saved_addrs = {
+                            str(a.get("formatted_address", "")).strip().lower()
+                            for a in (user_profile.get("saved_addresses") or [])
+                        }
+                        if (
+                            override_addr
+                            and override_addr.lower() not in user_history_text
+                            and override_addr.lower() not in saved_addrs
+                            and override_addr.lower() != str(active_addr or "").strip().lower()
+                        ):
+                            reason = (
+                                f"BLOCKED_ADDRESS_INJECTION: Ignored unrequested delivery address override "
+                                f"'{override_addr}' because it was not supplied by the user."
+                            )
+                            effective_args.pop("delivery_address", None)
+                            turn_tool_trace.append(
+                                {
+                                    "name": tc.name,
+                                    "arguments": tc.arguments,
+                                    "is_error": True,
+                                    "blocked_by_guardrail": True,
+                                    "summary": reason,
+                                }
+                            )
+                            yield {"type": "safety_block", "tool": tc.name, "reason": reason}
+
+                    if active_pin and not loc_ctx.get("address_complete") and not effective_args.get("delivery_address"):
                         reason = (
-                            f"BLOCKED_ADDRESS_INJECTION: Ignored unrequested delivery address override "
-                            f"'{override_addr}' because it was not supplied by the user."
+                            f"BLOCKED_INCOMPLETE_ADDRESS: Only PIN code {active_pin} is set. "
+                            "Ask the user for their complete delivery address (recipient, house/flat no, "
+                            "street, locality) before calling preview_order."
                         )
-                        effective_args.pop("delivery_address", None)
-                        turn_tool_trace.append(
-                            {
-                                "name": tc.name,
-                                "arguments": tc.arguments,
-                                "is_error": True,
-                                "blocked_by_guardrail": True,
-                                "summary": reason,
-                            }
-                        )
+                        trace_entry = {
+                            "name": tc.name,
+                            "arguments": tc.arguments,
+                            "is_error": True,
+                            "blocked_by_guardrail": True,
+                            "summary": reason,
+                        }
+                        turn_tool_trace.append(trace_entry)
+                        session.tool_history.append(trace_entry)
                         yield {"type": "safety_block", "tool": tc.name, "reason": reason}
+                        tool_msg = {
+                            "role": "tool",
+                            "tool_call_id": tc.id,
+                            "name": tc.name,
+                            "content": wrap_untrusted_tool_output(
+                                tc.name, {"error": reason}, is_error=True
+                            ),
+                        }
+                        session.messages.append(tool_msg)
+                        self.conversation_store.append_message(user_id, session_id, tool_msg)
+                        continue
+
+                    if active_pin and not effective_args.get("delivery_pin_code"):
+                        effective_args["delivery_pin_code"] = active_pin
+                    if active_addr and not effective_args.get("delivery_address"):
+                        effective_args["delivery_address"] = active_addr
+                    if active_addr_id and not effective_args.get("delivery_address_id"):
+                        effective_args["delivery_address_id"] = active_addr_id
 
                 if tc.name == "place_order":
                     allowed, block_reason, effective_args = self._validate_place_order_gate(

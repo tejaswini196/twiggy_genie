@@ -25,7 +25,11 @@ def register_restaurant_tools(mcp: MCPServer, api_client: CommerceAPIClient) -> 
     async def search_restaurants(
         city: Annotated[
             str | None,
-            Field(description="City name to search (defaults to the user's profile city)."),
+            Field(description="City name to search (defaults to the user's profile city unless pin_code is given)."),
+        ] = None,
+        pin_code: Annotated[
+            str | None,
+            Field(description="6-digit Indian delivery PIN code (filters to restaurants configured to deliver to this PIN)."),
         ] = None,
         cuisine: Annotated[
             str | None,
@@ -70,6 +74,7 @@ def register_restaurant_tools(mcp: MCPServer, api_client: CommerceAPIClient) -> 
                 "/api/restaurants",
                 params={
                     "city": city,
+                    "pin_code": pin_code,
                     "cuisine": cuisine,
                     "query": query,
                     "max_price": max_price,

@@ -23,6 +23,7 @@ from app.schemas.order import (
 )
 from app.services.cart_service import build_cart_response, compute_cart_hash, get_or_create_cart
 from app.services.eta_service import resolve_user_coordinates
+from app.services.location_service import check_restaurant_pin_eligibility, get_active_user_address
 from app.services.safety_service import check_dish_safety, check_restaurant_open
 
 LIFECYCLE_STEPS: tuple[str, ...] = (
@@ -91,6 +92,8 @@ def _to_order_response(order: Order, *, now: datetime | None = None) -> OrderRes
         status_history=history,
         can_cancel=current_status in CANCELLABLE_STATUSES,
         delivery_address=order.delivery_address,
+        delivery_pin_code=order.delivery_pin_code,
+        delivery_address_id=order.delivery_address_id,
         subtotal=order.subtotal,
         delivery_fee=order.delivery_fee,
         total_amount=order.total_amount,
@@ -120,6 +123,8 @@ def preview_order(
     user: User,
     *,
     delivery_address: str | None = None,
+    delivery_pin_code: str | None = None,
+    delivery_address_id: str | None = None,
     delivery_lat: float | None = None,
     delivery_lng: float | None = None,
 ) -> OrderPreviewResponse:
@@ -147,12 +152,40 @@ def preview_order(
                 detail=_error_detail(safety.code or "SAFETY_VIOLATION", safety.reason or "Cart contains unsafe dish."),
             )
 
+    resolved_address_id = delivery_address_id
+    resolved_pin = delivery_pin_code.strip() if delivery_pin_code and delivery_pin_code.strip() else None
+    resolved_address_text = delivery_address
+    resolved_lat = delivery_lat
+    resolved_lng = delivery_lng
+
+    if resolved_address_id:
+        saved_addr = get_active_user_address(db, user, resolved_address_id)
+        if saved_addr is not None:
+            resolved_address_text = saved_addr.formatted_address
+            resolved_pin = saved_addr.pin_code
+            if resolved_lat is None:
+                resolved_lat = saved_addr.lat
+            if resolved_lng is None:
+                resolved_lng = saved_addr.lng
+    elif not resolved_address_text and not resolved_pin:
+        default_addr = get_active_user_address(db, user)
+        if default_addr is not None:
+            resolved_address_id = default_addr.id
+            resolved_address_text = default_addr.formatted_address
+            resolved_pin = default_addr.pin_code
+            if resolved_lat is None:
+                resolved_lat = default_addr.lat
+            if resolved_lng is None:
+                resolved_lng = default_addr.lng
+
+    cov = check_restaurant_pin_eligibility(db, restaurant.id, resolved_pin)
+
     cart_view = build_cart_response(
         cart,
         user,
-        delivery_address=delivery_address,
-        delivery_lat=delivery_lat,
-        delivery_lng=delivery_lng,
+        delivery_address=resolved_address_text,
+        delivery_lat=resolved_lat,
+        delivery_lng=resolved_lng,
     )
     if not cart_view.delivery_address.strip():
         raise HTTPException(
@@ -162,11 +195,16 @@ def preview_order(
                 "Delivery address is required before previewing or placing an order. Please provide your delivery address.",
             ),
         )
+
+    effective_delivery_fee = cov.delivery_fee if cov is not None else cart_view.delivery_fee
+    effective_total = cart_view.subtotal + effective_delivery_fee
+    requires_high_value = effective_total > settings.high_value_order_threshold_inr
+
     cart_hash = compute_cart_hash(
         cart,
         delivery_address=cart_view.delivery_address,
-        delivery_fee=cart_view.delivery_fee,
-        total_amount=cart_view.total_amount,
+        delivery_fee=effective_delivery_fee,
+        total_amount=effective_total,
     )
 
     now = datetime.now(timezone.utc)
@@ -181,11 +219,13 @@ def preview_order(
         cart_hash=cart_hash,
         cart_version=cart.version,
         delivery_address=cart_view.delivery_address,
+        delivery_pin_code=resolved_pin,
+        delivery_address_id=resolved_address_id,
         subtotal=cart_view.subtotal,
-        delivery_fee=cart_view.delivery_fee,
-        total_amount=cart_view.total_amount,
+        delivery_fee=effective_delivery_fee,
+        total_amount=effective_total,
         eta_minutes=cart_view.eta_minutes or 0,
-        requires_high_value_confirm=cart_view.budget_status.requires_high_value_confirm,
+        requires_high_value_confirm=requires_high_value,
         high_value_confirmed=False,
         expires_at=expires_at,
         created_at=now,
@@ -206,9 +246,11 @@ def preview_order(
         ),
         items=cart_view.items,
         delivery_address=cart_view.delivery_address,
+        delivery_pin_code=resolved_pin,
+        delivery_address_id=resolved_address_id,
         subtotal=cart_view.subtotal,
-        delivery_fee=cart_view.delivery_fee,
-        total_amount=cart_view.total_amount,
+        delivery_fee=effective_delivery_fee,
+        total_amount=effective_total,
         distance_km=cart_view.distance_km or 0.0,
         eta_minutes=cart_view.eta_minutes or 0,
         requires_high_value_confirm=confirmation.requires_high_value_confirm,
@@ -294,12 +336,15 @@ def place_order(
             ),
         )
 
+    cov = check_restaurant_pin_eligibility(db, restaurant.id, confirmation.delivery_pin_code)
     current_view = build_cart_response(cart, user, delivery_address=confirmation.delivery_address)
+    effective_fee = cov.delivery_fee if cov is not None else current_view.delivery_fee
+    effective_total = current_view.subtotal + effective_fee
     current_hash = compute_cart_hash(
         cart,
         delivery_address=confirmation.delivery_address,
-        delivery_fee=current_view.delivery_fee,
-        total_amount=current_view.total_amount,
+        delivery_fee=effective_fee,
+        total_amount=effective_total,
     )
     if cart.version != confirmation.cart_version or current_hash != confirmation.cart_hash:
         raise HTTPException(
@@ -355,6 +400,8 @@ def place_order(
         confirmation_id=confirmation_id,
         status="PLACED",
         delivery_address=confirmation.delivery_address,
+        delivery_pin_code=confirmation.delivery_pin_code,
+        delivery_address_id=confirmation.delivery_address_id,
         delivery_lat=u_lat,
         delivery_lng=u_lng,
         subtotal=confirmation.subtotal,

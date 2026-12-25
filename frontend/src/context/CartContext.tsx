@@ -13,7 +13,10 @@ interface CartContextValue {
   updateItem: (dishId: string, quantity: number, notes?: string) => Promise<void>;
   removeItem: (dishId: string) => Promise<void>;
   clearCart: () => Promise<void>;
-  generatePreview: (deliveryAddress?: string) => Promise<OrderPreview | null>;
+  generatePreview: (
+    deliveryAddress?: string,
+    options?: { delivery_pin_code?: string; delivery_address_id?: string }
+  ) => Promise<OrderPreview | null>;
   setPreview: (p: OrderPreview | null) => void;
 }
 
@@ -89,10 +92,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const generatePreview = async (deliveryAddress?: string): Promise<OrderPreview | null> => {
+  const generatePreview = async (
+    deliveryAddress?: string,
+    options?: { delivery_pin_code?: string; delivery_address_id?: string }
+  ): Promise<OrderPreview | null> => {
     setError(null);
     try {
-      const p = await api.previewOrder(deliveryAddress);
+      const p = await api.previewOrder(deliveryAddress, options);
       setPreview(p);
       return p;
     } catch (e) {

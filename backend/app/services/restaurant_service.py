@@ -8,6 +8,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.models.address import RestaurantPinCoverage
 from app.models.dish import Dish
 from app.models.restaurant import Restaurant
 from app.models.user import User
@@ -19,6 +20,7 @@ from app.schemas.restaurant import (
 )
 from app.services.constants import normalize_allergens, normalize_city
 from app.services.eta_service import compute_eta, resolve_user_coordinates
+from app.services.location_service import ensure_default_pin_coverage_seeded, validate_pin_code
 from app.services.safety_service import (
     check_allergen_safety,
     check_diet_compatibility,
@@ -92,6 +94,7 @@ def _to_restaurant_summary(
     eta_minutes: int,
     safe_dish_count: int,
     matching_dishes: list[DishResponse],
+    delivery_fee: int | None = None,
 ) -> RestaurantSummaryResponse:
     raw_desc = restaurant.description or ""
     return RestaurantSummaryResponse(
@@ -110,6 +113,7 @@ def _to_restaurant_summary(
         price_band=restaurant.price_band,
         distance_km=distance_km,
         eta_minutes=eta_minutes,
+        delivery_fee=delivery_fee,
         safe_dish_count=safe_dish_count,
         matching_dishes=matching_dishes,
     )
@@ -120,6 +124,7 @@ def search_restaurants(
     *,
     user: User | None = None,
     city: str | None = None,
+    pin_code: str | None = None,
     cuisine: str | None = None,
     query: str | None = None,
     diet: str | None = None,
@@ -133,7 +138,33 @@ def search_restaurants(
     exclude_allergens: list[str] | None = None,
     limit: int = 20,
 ) -> RestaurantSearchResponse:
-    target_city = normalize_city(city) if city else (user.city if user else None)
+    cleaned_pin: str | None = None
+    coverage_map: dict[str, RestaurantPinCoverage] = {}
+    if pin_code and pin_code.strip():
+        cleaned_pin = validate_pin_code(pin_code)
+        ensure_default_pin_coverage_seeded(db)
+        cov_rows = list(
+            db.scalars(
+                select(RestaurantPinCoverage).where(
+                    RestaurantPinCoverage.pin_code == cleaned_pin,
+                    RestaurantPinCoverage.is_active.is_(True),
+                )
+            ).all()
+        )
+        coverage_map = {row.restaurant_id: row for row in cov_rows}
+        if not coverage_map:
+            return RestaurantSearchResponse(
+                city=normalize_city(city) if city else None,
+                pin_code=cleaned_pin,
+                total_results=0,
+                restaurants=[],
+                message=(
+                    f"No restaurants currently deliver to PIN code {cleaned_pin}. "
+                    "Try another nearby PIN code or delivery address."
+                ),
+            )
+
+    target_city = normalize_city(city) if city else (None if cleaned_pin else (user.city if user else None))
 
     requested_diet = "veg" if veg_only and not diet else diet
     if user is not None:
@@ -146,6 +177,8 @@ def search_restaurants(
         effective_allergens = normalize_allergens(exclude_allergens)
 
     stmt = select(Restaurant).options(selectinload(Restaurant.dishes))
+    if coverage_map:
+        stmt = stmt.where(Restaurant.id.in_(list(coverage_map.keys())))
     if target_city:
         stmt = stmt.where(func.lower(Restaurant.city) == target_city.lower())
     if cuisine:
@@ -232,6 +265,7 @@ def search_restaurants(
             else rest_eta.eta_minutes
         )
 
+        cov_row = coverage_map.get(restaurant.id)
         results.append(
             _to_restaurant_summary(
                 restaurant,
@@ -240,6 +274,7 @@ def search_restaurants(
                 eta_minutes=display_eta,
                 safe_dish_count=len(safe_dishes),
                 matching_dishes=matching_dishes[:5],
+                delivery_fee=cov_row.delivery_fee if cov_row else None,
             )
         )
 
@@ -247,6 +282,7 @@ def search_restaurants(
     limited = results[: max(1, min(limit, 50))]
     return RestaurantSearchResponse(
         city=target_city,
+        pin_code=cleaned_pin,
         total_results=len(results),
         restaurants=limited,
     )

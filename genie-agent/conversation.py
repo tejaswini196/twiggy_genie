@@ -49,6 +49,7 @@ class ConversationSession:
     high_value_prompted: bool = False
     last_order_id: str | None = None
     last_restaurant_id: str | None = None
+    location_context: dict[str, Any] = field(default_factory=dict)
     tool_history: list[dict[str, Any]] = field(default_factory=list)
     total_prompt_tokens: int = 0
     total_completion_tokens: int = 0
@@ -60,6 +61,43 @@ class ConversationSession:
         self.pending_high_value = False
         self.high_value_prompted = False
 
+    def update_location_context(self, updates: dict[str, Any]) -> bool:
+        """Update structured delivery location context; returns True if PIN or address changed."""
+        if not updates:
+            return False
+        prev_pin = self.location_context.get("delivery_pin_code")
+        prev_addr = self.location_context.get("delivery_address")
+
+        matched = updates.get("matched_saved_address")
+        if isinstance(matched, dict):
+            self.location_context.update(matched)
+        else:
+            for key in (
+                "delivery_pin_code",
+                "delivery_address",
+                "delivery_city",
+                "delivery_address_id",
+                "recipient_label",
+            ):
+                if updates.get(key):
+                    self.location_context[key] = updates[key]
+            if "address_complete" in updates:
+                self.location_context["address_complete"] = bool(updates["address_complete"])
+            elif updates.get("delivery_pin_code") and updates["delivery_pin_code"] != prev_pin and not updates.get("delivery_address"):
+                # New PIN without a matching street address -> must ask for full address
+                self.location_context.pop("delivery_address", None)
+                self.location_context.pop("delivery_address_id", None)
+                self.location_context["address_complete"] = False
+
+        changed = (
+            self.location_context.get("delivery_pin_code") != prev_pin
+            or self.location_context.get("delivery_address") != prev_addr
+            or bool(updates.get("location_changed"))
+        )
+        if changed:
+            self.clear_pending_confirmation()
+        return changed
+
     def to_public_dict(self) -> dict[str, Any]:
         return {
             "session_id": self.session_id,
@@ -67,6 +105,7 @@ class ConversationSession:
             "pending_confirmation_id": self.pending_confirmation_id,
             "pending_high_value": self.pending_high_value,
             "last_order_id": self.last_order_id,
+            "location_context": self.location_context,
             "tool_history": self.tool_history,
             "metrics": {
                 "total_prompt_tokens": self.total_prompt_tokens,
@@ -122,6 +161,7 @@ class ConversationStore:
             high_value_prompted=row.high_value_prompted,
             last_order_id=row.last_order_id,
             last_restaurant_id=row.last_restaurant_id,
+            location_context=dict(row.location_context or {}),
             tool_history=list(row.tool_history or []),
             total_prompt_tokens=row.total_prompt_tokens,
             total_completion_tokens=row.total_completion_tokens,
@@ -223,6 +263,7 @@ class ConversationStore:
                 row.high_value_prompted = session.high_value_prompted
                 row.last_order_id = session.last_order_id
                 row.last_restaurant_id = session.last_restaurant_id
+                row.location_context = dict(session.location_context or {})
                 row.tool_history = list(session.tool_history[-100:])
                 row.total_prompt_tokens = session.total_prompt_tokens
                 row.total_completion_tokens = session.total_completion_tokens

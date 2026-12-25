@@ -27,11 +27,23 @@ def register_order_tools(mcp: MCPServer, api_client: CommerceAPIClient) -> None:
             str | None,
             Field(max_length=500, description="Optional override delivery address from the user."),
         ] = None,
+        delivery_pin_code: Annotated[
+            str | None,
+            Field(min_length=6, max_length=6, description="Optional 6-digit delivery PIN code to verify restaurant delivery coverage."),
+        ] = None,
+        delivery_address_id: Annotated[
+            str | None,
+            Field(max_length=36, description="Optional saved user address ID."),
+        ] = None,
     ) -> PreviewOrderOutput:
         try:
             payload: dict = {}
             if delivery_address is not None:
                 payload["delivery_address"] = delivery_address
+            if delivery_pin_code is not None:
+                payload["delivery_pin_code"] = delivery_pin_code
+            if delivery_address_id is not None:
+                payload["delivery_address_id"] = delivery_address_id
             data = await api_client.request("POST", "/api/orders/preview", json_body=payload)
             return PreviewOrderOutput.model_validate(data)
         except (CommerceAPIError, PermissionError) as exc:

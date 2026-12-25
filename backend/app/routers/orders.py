@@ -36,6 +36,8 @@ def preview_order(
         db,
         current_user,
         delivery_address=req.delivery_address,
+        delivery_pin_code=req.delivery_pin_code,
+        delivery_address_id=req.delivery_address_id,
         delivery_lat=req.delivery_lat,
         delivery_lng=req.delivery_lng,
     )

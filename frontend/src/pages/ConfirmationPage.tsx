@@ -2,15 +2,24 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, MapPin, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { api, ApiError } from '../services/api';
-import type { OrderPreview } from '../types';
+import type { OrderPreview, UserAddress } from '../types';
 
 interface Props {
   preview: OrderPreview | null;
+  addresses?: UserAddress[];
+  activeAddress?: UserAddress | null;
+  onOpenLocationModal?: () => void;
   onBack: () => void;
   onOrderPlaced: (orderId: string) => void;
 }
 
-export const ConfirmationPage: React.FC<Props> = ({ preview, onBack, onOrderPlaced }) => {
+export const ConfirmationPage: React.FC<Props> = ({
+  preview,
+  addresses = [],
+  onOpenLocationModal,
+  onBack,
+  onOrderPlaced,
+}) => {
   const { cart, refreshCart, generatePreview, setPreview } = useCart();
   const [confirmHighValue, setConfirmHighValue] = useState(false);
   const [placing, setPlacing] = useState(false);
@@ -106,12 +115,60 @@ export const ConfirmationPage: React.FC<Props> = ({ preview, onBack, onOrderPlac
           <div className="space-y-1 text-slate-600">
             <p className="flex items-center gap-1.5">
               <MapPin className="h-3.5 w-3.5 text-brand-600" />
-              {preview.delivery_address}
+              <span>
+                {preview.delivery_address}
+                {preview.delivery_pin_code ? ` (PIN ${preview.delivery_pin_code})` : ''}
+              </span>
             </p>
             <p className="flex items-center gap-1.5">
               <Clock className="h-3.5 w-3.5 text-brand-600" />
               {preview.eta_minutes} min ETA ({preview.distance_km} km)
             </p>
+            {addresses.length > 0 && (
+              <div className="pt-1">
+                <select
+                  value={preview.delivery_address_id || ''}
+                  onChange={async (e) => {
+                    const addrId = e.target.value;
+                    if (!addrId) return;
+                    setError(null);
+                    setRefreshingPreview(true);
+                    try {
+                      await api.selectAddress(addrId);
+                      const next = await generatePreview(undefined, { delivery_address_id: addrId });
+                      if (!next) {
+                        setError('This restaurant does not deliver to the selected address PIN code.');
+                      }
+                    } catch (err) {
+                      setError(
+                        err instanceof ApiError
+                          ? err.message
+                          : 'Restaurant does not deliver to the selected address.'
+                      );
+                    } finally {
+                      setRefreshingPreview(false);
+                    }
+                  }}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700"
+                >
+                  <option value="">Switch saved delivery address...</option>
+                  {addresses.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.address_type}: {a.area_locality} ({a.pin_code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {onOpenLocationModal && (
+              <button
+                type="button"
+                onClick={onOpenLocationModal}
+                className="text-[11px] font-bold text-brand-600 hover:underline"
+              >
+                + Add / Change Delivery Location
+              </button>
+            )}
           </div>
         </div>
 

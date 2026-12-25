@@ -29,6 +29,7 @@ class ConversationSessionModel(Base):
     high_value_prompted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     last_order_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     last_restaurant_id: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    location_context: Mapped[dict | None] = mapped_column(JSONBType, nullable=True)
     tool_history: Mapped[list[dict]] = mapped_column(JSONBType, nullable=False, default=list)
     total_prompt_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     total_completion_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

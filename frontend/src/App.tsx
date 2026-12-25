@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ChevronDown,
   Compass,
   History,
   LogOut,
@@ -11,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { CartPanel } from './components/CartPanel';
+import { LocationModal } from './components/LocationModal';
 import { useAuth } from './context/AuthContext';
 import { useCart } from './context/CartContext';
 import { AuthPage } from './pages/AuthPage';
@@ -20,6 +22,8 @@ import { GenieChatPage } from './pages/GenieChatPage';
 import { OrderHistoryPage } from './pages/OrderHistoryPage';
 import { OrderTrackingPage } from './pages/OrderTrackingPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { api } from './services/api';
+import type { UserAddress } from './types';
 
 type View = 'genie' | 'discover' | 'confirm' | 'track' | 'history' | 'profile';
 
@@ -31,6 +35,30 @@ export default function App() {
   const [trackingOrderId, setTrackingOrderId] = useState<string | null>(null);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [genieBusy, setGenieBusy] = useState(false);
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [addresses, setAddresses] = useState<UserAddress[]>([]);
+  const [activeAddress, setActiveAddress] = useState<UserAddress | null>(null);
+  const [quickLocation, setQuickLocation] = useState<{ city: string; pinCode?: string; area?: string } | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (!user) {
+      setAddresses([]);
+      setActiveAddress(null);
+      return;
+    }
+    api
+      .listAddresses()
+      .then((list) => {
+        setAddresses(list);
+        const def = list.find((a) => a.is_default) || list[0] || null;
+        setActiveAddress(def);
+      })
+      .catch(() => {
+        // ignore if unavailable
+      });
+  }, [user]);
 
   if (loading) {
     return (
@@ -62,7 +90,7 @@ export default function App() {
     <div className="flex h-screen flex-col overflow-hidden bg-slate-50">
       {/* Top Navbar */}
       <header className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 py-2.5 sm:px-6">
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-3 sm:gap-5">
           <button
             type="button"
             onClick={() => setView('genie')}
@@ -74,6 +102,23 @@ export default function App() {
             <span>
               Twiggy <span className="text-brand-600">Genie</span>
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setLocationModalOpen(true)}
+            className="inline-flex max-w-[190px] items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50/60 px-2.5 py-1.5 text-left text-xs transition hover:bg-brand-50 sm:max-w-[260px]"
+            title="Select delivery location or PIN code"
+          >
+            <MapPin className="h-3.5 w-3.5 shrink-0 text-brand-600" />
+            <span className="truncate font-bold text-slate-800">
+              {activeAddress
+                ? `${activeAddress.address_type}: ${activeAddress.area_locality} (${activeAddress.pin_code})`
+                : quickLocation?.pinCode
+                ? `${quickLocation.area || quickLocation.city} (${quickLocation.pinCode})`
+                : user.city}
+            </span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-500" />
           </button>
 
           <nav className="hidden items-center gap-1 md:flex">
@@ -134,10 +179,19 @@ export default function App() {
               onStreamingChange={setGenieBusy}
             />
           </div>
-          {view === 'discover' && <DiscoveryPage />}
+          {view === 'discover' && (
+            <DiscoveryPage
+              activePinCode={activeAddress?.pin_code || quickLocation?.pinCode || ''}
+              activeCityOverride={activeAddress?.city || quickLocation?.city}
+              onOpenLocationModal={() => setLocationModalOpen(true)}
+            />
+          )}
           {view === 'confirm' && (
             <ConfirmationPage
               preview={preview}
+              addresses={addresses}
+              activeAddress={activeAddress}
+              onOpenLocationModal={() => setLocationModalOpen(true)}
               onBack={() => setView('genie')}
               onOrderPlaced={handleOrderPlaced}
             />
@@ -198,6 +252,18 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <LocationModal
+        open={locationModalOpen}
+        onClose={() => setLocationModalOpen(false)}
+        addresses={addresses}
+        activeAddress={activeAddress}
+        onAddressesChanged={(list, active) => {
+          setAddresses(list);
+          setActiveAddress(active);
+        }}
+        onQuickLocationSelected={(loc) => setQuickLocation(loc)}
+      />
     </div>
   );
 }

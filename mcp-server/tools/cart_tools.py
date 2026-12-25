@@ -39,17 +39,24 @@ def register_cart_tools(mcp: MCPServer, api_client: CommerceAPIClient) -> None:
             bool,
             Field(description="Set true only if user approves replacing items from a different restaurant."),
         ] = False,
+        delivery_pin_code: Annotated[
+            str | None,
+            Field(min_length=6, max_length=6, description="Optional 6-digit delivery PIN code to validate restaurant delivery coverage."),
+        ] = None,
     ) -> CartOutput:
         try:
+            payload: dict = {
+                "dish_id": dish_id,
+                "quantity": quantity,
+                "notes": notes,
+                "replace_cart": replace_cart,
+            }
+            if delivery_pin_code is not None:
+                payload["delivery_pin_code"] = delivery_pin_code
             data = await api_client.request(
                 "POST",
                 "/api/cart/items",
-                json_body={
-                    "dish_id": dish_id,
-                    "quantity": quantity,
-                    "notes": notes,
-                    "replace_cart": replace_cart,
-                },
+                json_body=payload,
             )
             return CartOutput.model_validate(data)
         except (CommerceAPIError, PermissionError) as exc:
@@ -63,9 +70,23 @@ def register_cart_tools(mcp: MCPServer, api_client: CommerceAPIClient) -> None:
         ),
         structured_output=True,
     )
-    async def view_cart() -> CartOutput:
+    async def view_cart(
+        pin_code: Annotated[
+            str | None,
+            Field(min_length=6, max_length=6, description="Optional 6-digit delivery PIN code to revalidate cart delivery eligibility."),
+        ] = None,
+        delivery_address: Annotated[
+            str | None,
+            Field(max_length=500, description="Optional delivery address override to display in cart summary."),
+        ] = None,
+    ) -> CartOutput:
         try:
-            data = await api_client.request("GET", "/api/cart")
+            params: dict = {}
+            if pin_code is not None:
+                params["pin_code"] = pin_code
+            if delivery_address is not None:
+                params["delivery_address"] = delivery_address
+            data = await api_client.request("GET", "/api/cart", params=params or None)
             return CartOutput.model_validate(data)
         except (CommerceAPIError, PermissionError) as exc:
             raise ToolError(str(exc)) from exc

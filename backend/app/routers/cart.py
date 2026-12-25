@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -16,11 +16,19 @@ router = APIRouter(prefix="/api/cart", tags=["cart"])
 
 @router.get("", response_model=CartResponse)
 def view_cart(
+    pin_code: str | None = Query(default=None, min_length=6, max_length=6),
+    delivery_address: str | None = Query(default=None, max_length=500),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> CartResponse:
     cart = cart_service.get_or_create_cart(db, current_user)
-    return cart_service.build_cart_response(cart, current_user)
+    return cart_service.build_cart_response(
+        cart,
+        current_user,
+        delivery_address=delivery_address,
+        delivery_pin_code=pin_code,
+        db=db,
+    )
 
 
 @router.post("/items", response_model=CartResponse)
@@ -37,6 +45,7 @@ def add_item(
         notes=payload.notes,
         replace_cart=payload.replace_cart,
         idempotency_key=payload.idempotency_key,
+        delivery_pin_code=payload.delivery_pin_code,
     )
 
 

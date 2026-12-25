@@ -11,6 +11,7 @@ class AddCartItemRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=255)
     replace_cart: bool = False
     idempotency_key: str | None = Field(default=None, max_length=80)
+    delivery_pin_code: str | None = Field(default=None, min_length=6, max_length=6)
 
 
 class UpdateCartItemRequest(BaseModel):
@@ -60,6 +61,8 @@ class CartResponse(BaseModel):
     distance_km: float | None = None
     eta_minutes: int | None = None
     delivery_address: str = ""
+    delivery_pin_code: str | None = None
+    delivery_eligible: bool = True
     budget_status: CartBudgetStatus = Field(default_factory=CartBudgetStatus)
     warnings: list[str] = Field(default_factory=list)
 

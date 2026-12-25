@@ -99,6 +99,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    if (localStorage.getItem('twiggy_token')) {
+      void api.logout().catch(() => undefined);
+    }
     localStorage.removeItem('twiggy_token');
     setToken(null);
     setUser(null);

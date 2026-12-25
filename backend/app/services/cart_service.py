@@ -94,9 +94,12 @@ def build_cart_response(
     delivery_address: str | None = None,
     delivery_lat: float | None = None,
     delivery_lng: float | None = None,
+    delivery_pin_code: str | None = None,
+    db: Session | None = None,
 ) -> CartResponse:
     settings = get_settings()
     address = (delivery_address if delivery_address is not None else user.delivery_address or "").strip()
+    clean_pin = delivery_pin_code.strip() if delivery_pin_code and delivery_pin_code.strip() else None
 
     if not cart.items or cart.restaurant is None:
         return CartResponse(
@@ -109,6 +112,8 @@ def build_cart_response(
             delivery_fee=0,
             total_amount=0,
             delivery_address=address,
+            delivery_pin_code=clean_pin,
+            delivery_eligible=True,
             budget_status=CartBudgetStatus(
                 user_budget=user.default_budget,
                 high_value_threshold=settings.high_value_order_threshold_inr,
@@ -155,6 +160,21 @@ def build_cart_response(
         warnings.append(f"'{restaurant.name}' is currently closed and cannot accept orders.")
 
     delivery_fee = settings.delivery_fee_inr
+    delivery_eligible = True
+    if clean_pin and db is not None:
+        from app.services.location_service import check_restaurant_pin_eligibility
+
+        try:
+            cov = check_restaurant_pin_eligibility(db, restaurant.id, clean_pin)
+            if cov is not None:
+                delivery_fee = cov.delivery_fee
+        except HTTPException:
+            delivery_eligible = False
+            warnings.append(
+                f"'{restaurant.name}' does not deliver to PIN code {clean_pin}. "
+                "Please choose a restaurant delivering to this PIN or switch your delivery address."
+            )
+
     total_amount = subtotal + delivery_fee
 
     u_lat, u_lng = resolve_user_coordinates(
@@ -198,6 +218,8 @@ def build_cart_response(
         distance_km=eta.distance_km,
         eta_minutes=eta.eta_minutes,
         delivery_address=address,
+        delivery_pin_code=clean_pin,
+        delivery_eligible=delivery_eligible,
         budget_status=CartBudgetStatus(
             user_budget=budget.user_budget,
             high_value_threshold=budget.high_value_threshold,
@@ -217,6 +239,7 @@ def add_item_to_cart(
     notes: str | None = None,
     replace_cart: bool = False,
     idempotency_key: str | None = None,
+    delivery_pin_code: str | None = None,
 ) -> CartResponse:
     clean_idem = idempotency_key.strip()[:80] if idempotency_key and idempotency_key.strip() else None
     if clean_idem:
@@ -243,6 +266,11 @@ def add_item_to_cart(
             status_code=status.HTTP_409_CONFLICT,
             detail=_error_detail(open_check.code or "RESTAURANT_CLOSED", open_check.reason or "Restaurant is closed."),
         )
+
+    if delivery_pin_code and delivery_pin_code.strip():
+        from app.services.location_service import check_restaurant_pin_eligibility
+
+        check_restaurant_pin_eligibility(db, dish.restaurant_id, delivery_pin_code)
 
     safety = check_dish_safety(user, dish)
     if not safety.is_safe:

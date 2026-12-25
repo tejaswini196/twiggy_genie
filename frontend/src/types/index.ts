@@ -61,14 +61,86 @@ export interface Restaurant {
   price_band: number;
   distance_km: number | null;
   eta_minutes: number | null;
+  delivery_fee?: number | null;
   safe_dish_count: number;
   matching_dishes: Dish[];
 }
 
 export interface RestaurantSearchResponse {
   city: string | null;
+  pin_code?: string | null;
   total_results: number;
   restaurants: Restaurant[];
+  message?: string | null;
+}
+
+export interface PinLocalityItem {
+  name: string;
+  block: string;
+  division: string;
+  district: string;
+  state: string;
+  city: string;
+}
+
+export interface PinLookupResponse {
+  pin_code: string;
+  valid_format: boolean;
+  found: boolean;
+  city: string | null;
+  district: string | null;
+  state: string | null;
+  localities: PinLocalityItem[];
+  message: string | null;
+  source: string;
+}
+
+export interface ReverseGeocodeResponse {
+  lat: number;
+  lng: number;
+  city: string;
+  state: string;
+  pin_code: string | null;
+  area_locality: string;
+  formatted_address: string;
+}
+
+export type AddressType = 'Home' | 'Work' | 'Other';
+
+export interface UserAddress {
+  id: string;
+  recipient_name: string;
+  mobile_number: string;
+  pin_code: string;
+  state: string;
+  city: string;
+  area_locality: string;
+  house_flat_no: string;
+  building_street: string;
+  landmark: string | null;
+  address_type: AddressType;
+  formatted_address: string;
+  lat: number | null;
+  lng: number | null;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UserAddressCreatePayload {
+  recipient_name: string;
+  mobile_number: string;
+  pin_code: string;
+  state: string;
+  city: string;
+  area_locality: string;
+  house_flat_no: string;
+  building_street: string;
+  landmark?: string | null;
+  address_type: AddressType;
+  lat?: number | null;
+  lng?: number | null;
+  is_default?: boolean;
 }
 
 export interface RestaurantMenuResponse {
@@ -129,6 +201,8 @@ export interface OrderPreview {
   restaurant: CartRestaurantInfo;
   items: CartItem[];
   delivery_address: string;
+  delivery_pin_code?: string | null;
+  delivery_address_id?: string | null;
   subtotal: number;
   delivery_fee: number;
   total_amount: number;
@@ -164,6 +238,8 @@ export interface Order {
   status_history: OrderStatusStep[];
   can_cancel: boolean;
   delivery_address: string;
+  delivery_pin_code?: string | null;
+  delivery_address_id?: string | null;
   subtotal: number;
   delivery_fee: number;
   total_amount: number;

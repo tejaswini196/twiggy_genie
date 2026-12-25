@@ -4,9 +4,13 @@ import type {
   DietType,
   Order,
   OrderPreview,
+  PinLookupResponse,
   Restaurant,
   RestaurantMenuResponse,
   RestaurantSearchResponse,
+  ReverseGeocodeResponse,
+  UserAddress,
+  UserAddressCreatePayload,
   UserProfile,
 } from '../types';
 
@@ -105,6 +109,11 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
 
+  logout: () =>
+    request<{ revoked: boolean }>('/api/auth/logout', {
+      method: 'POST',
+    }),
+
   createEvalToken: (payload: { diet: DietType; allergens: string[]; city: string; budget?: number | null }) =>
     request<{ token: string }>('/api/eval/token', {
       method: 'POST',
@@ -179,11 +188,52 @@ export const api = {
     request<Cart>(`/api/cart/items/${dish_id}`, { method: 'DELETE' }),
   clearCart: () => request<Cart>('/api/cart', { method: 'DELETE' }),
 
+  // Locations & Saved Addresses
+  lookupPincode: (pin_code: string) =>
+    request<PinLookupResponse>(`/api/locations/pincode/${encodeURIComponent(pin_code.trim())}`),
+  reverseGeocode: (lat: number, lng: number) =>
+    request<ReverseGeocodeResponse>('/api/locations/reverse', {
+      method: 'POST',
+      body: JSON.stringify({ lat, lng }),
+    }),
+  listAddresses: () => request<UserAddress[]>('/api/profile/addresses'),
+  createAddress: (payload: UserAddressCreatePayload) =>
+    request<UserAddress>('/api/profile/addresses', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateAddress: (id: string, payload: Partial<UserAddressCreatePayload>) =>
+    request<UserAddress>(`/api/profile/addresses/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  selectAddress: (id: string) =>
+    request<UserAddress>(`/api/profile/addresses/${id}/select`, {
+      method: 'POST',
+    }),
+  deleteAddress: async (id: string) => {
+    const token = getToken();
+    const res = await fetch(`${API_BASE}/api/profile/addresses/${id}`, {
+      method: 'DELETE',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      throw await parseErrorResponse(res, `/api/profile/addresses/${id}`);
+    }
+  },
+
   // Orders
-  previewOrder: (delivery_address?: string) =>
+  previewOrder: (
+    delivery_address?: string,
+    options?: { delivery_pin_code?: string; delivery_address_id?: string }
+  ) =>
     request<OrderPreview>('/api/orders/preview', {
       method: 'POST',
-      body: JSON.stringify(delivery_address ? { delivery_address } : {}),
+      body: JSON.stringify({
+        ...(delivery_address ? { delivery_address } : {}),
+        ...(options?.delivery_pin_code ? { delivery_pin_code: options.delivery_pin_code } : {}),
+        ...(options?.delivery_address_id ? { delivery_address_id: options.delivery_address_id } : {}),
+      }),
     }),
   placeOrder: (confirmation_id: string, confirm_high_value = false) =>
     request<Order>('/api/orders', {

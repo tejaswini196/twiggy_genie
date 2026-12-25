@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Clock, Flame, Plus, RotateCcw, Search, ShieldAlert, Sparkles, Star, Tag, X } from 'lucide-react';
+import { Clock, Flame, MapPin, Plus, RotateCcw, Search, ShieldAlert, Sparkles, Star, Tag, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { api } from '../services/api';
@@ -17,11 +17,23 @@ const CUISINE_GRADIENTS: Record<string, string> = {
   Seafood: 'from-sky-400 to-blue-600',
 };
 
-export const DiscoveryPage: React.FC = () => {
+interface DiscoveryPageProps {
+  activePinCode?: string;
+  activeCityOverride?: string;
+  onOpenLocationModal?: () => void;
+}
+
+export const DiscoveryPage: React.FC<DiscoveryPageProps> = ({
+  activePinCode = '',
+  activeCityOverride,
+  onOpenLocationModal,
+}) => {
   const { user } = useAuth();
   const { addItem } = useCart();
 
-  const [city, setCity] = useState(user?.city || 'Bengaluru');
+  const [city, setCity] = useState(activeCityOverride || user?.city || 'Bengaluru');
+  const [pinCode, setPinCode] = useState(activePinCode);
+  const [pinMessage, setPinMessage] = useState<string | null>(null);
   const [cuisine, setCuisine] = useState('');
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -42,6 +54,13 @@ export const DiscoveryPage: React.FC = () => {
   const [menuDishes, setMenuDishes] = useState<Dish[]>([]);
   const [menuLoading, setMenuLoading] = useState(false);
   const [addedDishId, setAddedDishId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPinCode(activePinCode);
+    if (activeCityOverride) {
+      setCity(activeCityOverride);
+    }
+  }, [activePinCode, activeCityOverride]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -81,7 +100,8 @@ export const DiscoveryPage: React.FC = () => {
     try {
       const [res, rec] = await Promise.all([
         api.searchRestaurants({
-          city,
+          city: pinCode ? undefined : city,
+          pin_code: pinCode || undefined,
           cuisine: cuisine || undefined,
           query: debouncedQuery || undefined,
           diet: dietFilter || undefined,
@@ -94,6 +114,7 @@ export const DiscoveryPage: React.FC = () => {
         api.getRecommendations(city, 4).catch(() => null),
       ]);
       setRestaurants(res.restaurants);
+      setPinMessage(res.message || null);
       if (rec) {
         setRecommendations(rec.recommendations);
         setMealPeriod(rec.meal_period);
@@ -103,7 +124,7 @@ export const DiscoveryPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [city, cuisine, debouncedQuery, debouncedMaxPrice, minRating, dietFilter, spiceFilter, openOnly]);
+  }, [city, pinCode, cuisine, debouncedQuery, debouncedMaxPrice, minRating, dietFilter, spiceFilter, openOnly]);
 
   useEffect(() => {
     void loadRestaurants();
@@ -152,7 +173,11 @@ export const DiscoveryPage: React.FC = () => {
           </div>
           <select
             value={city}
-            onChange={(e) => setCity(e.target.value)}
+            onChange={(e) => {
+              setCity(e.target.value);
+              setPinCode('');
+              setPinMessage(null);
+            }}
             className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-brand-500 focus:outline-none"
           >
             {CITIES.map((c) => (
@@ -161,6 +186,40 @@ export const DiscoveryPage: React.FC = () => {
               </option>
             ))}
           </select>
+          <div className="flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs">
+            <MapPin className="h-3.5 w-3.5 text-brand-600" />
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              value={pinCode}
+              onChange={(e) => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="PIN (6 digits)"
+              className="w-24 bg-transparent text-xs outline-none"
+            />
+            {pinCode && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPinCode('');
+                  setPinMessage(null);
+                }}
+                className="text-slate-400 hover:text-slate-700"
+                title="Clear PIN filter"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+          {onOpenLocationModal && (
+            <button
+              type="button"
+              onClick={onOpenLocationModal}
+              className="rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100"
+            >
+              Change Location
+            </button>
+          )}
           <select
             value={cuisine}
             onChange={(e) => setCuisine(e.target.value)}
@@ -336,7 +395,12 @@ export const DiscoveryPage: React.FC = () => {
         <div className="mt-10 text-center text-sm text-slate-500">Loading restaurants...</div>
       ) : restaurants.length === 0 ? (
         <div className="mt-10 rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-          <p>No matching restaurants found with those filters.</p>
+          <p>
+            {pinMessage ||
+              (pinCode
+                ? `No restaurants currently deliver to PIN code ${pinCode}. Try another PIN code or location.`
+                : 'No matching restaurants found with those filters.')}
+          </p>
           <div className="mt-4 flex justify-center gap-2">
             {hasActiveFilters && (
               <button

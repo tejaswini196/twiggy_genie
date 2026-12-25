@@ -19,6 +19,7 @@ from app.database import get_db
 from app.models.user import User
 from app.schemas.profile import UserProfileResponse
 from app.security.dependencies import get_current_user
+from app.services.location_service import list_user_addresses
 from app.services.preference_service import get_full_preferences
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -60,6 +61,18 @@ async def chat_with_genie(
 
     session_id = payload.session_id or f"sess_{uuid.uuid4().hex[:12]}"
     profile_dict = UserProfileResponse.model_validate(current_user).model_dump(mode="json")
+    profile_dict["saved_addresses"] = [
+        {
+            "id": a.id,
+            "address_type": a.address_type,
+            "pin_code": a.pin_code,
+            "city": a.city,
+            "area_locality": a.area_locality,
+            "formatted_address": a.formatted_address,
+            "is_default": a.is_default,
+        }
+        for a in list_user_addresses(db, current_user)
+    ]
     order_memory = get_full_preferences(db, current_user)
 
     if not payload.stream:

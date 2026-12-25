@@ -181,3 +181,29 @@ def test_register_password_byte_limit_and_blank_name(client: TestClient) -> None
     assert res_ok.status_code == 201
     assert res_ok.json()["user"]["full_name"] == "Twiggy User"
 
+
+def test_logout_revokes_jwt_server_side(client: TestClient) -> None:
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "email": "revoke@example.com",
+            "password": "ValidPassword1!",
+            "full_name": "Revoke User",
+            "city": "Bengaluru",
+        },
+    )
+    assert reg.status_code == 201
+    token = reg.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    assert client.get("/api/auth/me", headers=headers).status_code == 200
+    logout_res = client.post("/api/auth/logout", headers=headers)
+    assert logout_res.status_code == 200
+    assert logout_res.json()["revoked"] is True
+
+    # Token must now be rejected everywhere
+    me_after = client.get("/api/auth/me", headers=headers)
+    assert me_after.status_code == 401
+    prof_after = client.get("/api/profile", headers=headers)
+    assert prof_after.status_code == 401
+
