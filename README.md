@@ -28,6 +28,13 @@ React Frontend (5173) ──► Commerce API + Genie Router (8000) ──► Pos
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for Mermaid ER diagrams, API plans, MCP tool schemas, and the confirmation security sequence diagram.
 
+## Live Demo & Deployment
+
+- **Live Application:** [https://twiggy-genie-zeta-red.vercel.app/](https://twiggy-genie-zeta-red.vercel.app/)
+- **Backend API:** [https://twiggy-genie-9hrd.onrender.com](https://twiggy-genie-9hrd.onrender.com)
+- **API Documentation:** [https://twiggy-genie-9hrd.onrender.com/docs](https://twiggy-genie-9hrd.onrender.com/docs)
+- **MCP Server Health:** [https://twiggy-genie-mcp-u22u.onrender.com/health](https://twiggy-genie-mcp-u22u.onrender.com/health)
+
 ---
 
 ## 2. Technology Stack
@@ -215,6 +222,8 @@ npx playwright test
 - Full Pytest Suite (`backend\tests`, `mcp-server\tests`, `genie-agent\tests`): **63 passed, 0 failed** (`38.97s` on commit `9545b52`, covering auth, JWT logout revocation, commerce API, safety/guardrails, MCP server, Genie agent, PIN/address coverage, cross-city ETA, and unresolved destination rejection)
 - Frontend TypeScript (`npx tsc --noEmit`) & Vite Build (`npm run build`): **0 errors**, **Succeeded** (`3.50s` on commit `9545b52`)
 - Playwright Browser E2E (`frontend/e2e/smoke.spec.ts`): **1 passed** (`5.8s` against an isolated local backend + Vite dev server; automated live Vercel browser DOM testing was not performed)
+
+**Test execution note:** The reported 63-test suite and frontend build results were verified on commit `9545b52`. The latest `ce053d1` commit contains documentation-only changes to `ARCHITECTURE.md`; application test results have not been rerun on that commit.
 
 ---
 
