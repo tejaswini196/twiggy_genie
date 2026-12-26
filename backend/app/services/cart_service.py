@@ -95,6 +95,7 @@ def build_cart_response(
     delivery_lat: float | None = None,
     delivery_lng: float | None = None,
     delivery_pin_code: str | None = None,
+    delivery_address_id: str | None = None,
     db: Session | None = None,
 ) -> CartResponse:
     settings = get_settings()
@@ -177,19 +178,27 @@ def build_cart_response(
 
     total_amount = subtotal + delivery_fee
 
-    u_lat, u_lng = resolve_user_coordinates(
-        delivery_lat if delivery_lat is not None else user.delivery_lat,
-        delivery_lng if delivery_lng is not None else user.delivery_lng,
-        user.city,
-        restaurant.lat,
-        restaurant.lng,
+    from app.services.location_service import resolve_destination_coordinates
+
+    coords = resolve_destination_coordinates(
+        user=user,
+        restaurant=restaurant,
+        delivery_lat=delivery_lat,
+        delivery_lng=delivery_lng,
+        delivery_pin_code=clean_pin,
+        delivery_address_id=delivery_address_id,
+        db=db,
     )
-    eta = compute_eta(
-        prep_minutes=max_prep,
-        restaurant_lat=restaurant.lat,
-        restaurant_lng=restaurant.lng,
-        user_lat=u_lat,
-        user_lng=u_lng,
+    eta = (
+        compute_eta(
+            prep_minutes=max_prep,
+            restaurant_lat=restaurant.lat,
+            restaurant_lng=restaurant.lng,
+            user_lat=coords[0],
+            user_lng=coords[1],
+        )
+        if coords is not None
+        else None
     )
 
     budget = check_budget(
@@ -215,8 +224,8 @@ def build_cart_response(
         subtotal=subtotal,
         delivery_fee=delivery_fee,
         total_amount=total_amount,
-        distance_km=eta.distance_km,
-        eta_minutes=eta.eta_minutes,
+        distance_km=eta.distance_km if eta is not None else None,
+        eta_minutes=eta.eta_minutes if eta is not None else None,
         delivery_address=address,
         delivery_pin_code=clean_pin,
         delivery_eligible=delivery_eligible,

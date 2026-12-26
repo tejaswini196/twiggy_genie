@@ -26,6 +26,25 @@ from app.services.constants import CITY_CENTROIDS, get_city_coordinates, normali
 
 PIN_CODE_RE = re.compile(r"^\d{6}$")
 
+# Accurate locality coordinates for supported service & test PIN codes
+PIN_COORDINATES: dict[str, tuple[float, float]] = {
+    "560001": (12.9716, 77.5946),  # Bengaluru - MG Road
+    "560034": (12.9352, 77.6245),  # Bengaluru - Koramangala
+    "560038": (12.9784, 77.6408),  # Bengaluru - Indiranagar
+    "500032": (17.4401, 78.3489),  # Hyderabad - Gachibowli
+    "500034": (17.4156, 78.4347),  # Hyderabad - Banjara Hills
+    "500081": (17.4483, 78.3915),  # Hyderabad - Madhapur
+    "508001": (17.0575, 79.2684),  # Nalgonda
+    "400001": (18.9322, 72.8328),  # Mumbai - Fort
+    "400050": (19.0596, 72.8295),  # Mumbai - Bandra West
+    "110001": (28.6315, 77.2167),  # Delhi - Connaught Place
+    "110016": (28.5494, 77.2001),  # Delhi - Hauz Khas
+    "411001": (18.5196, 73.8780),  # Pune - Camp
+    "411004": (18.5167, 73.8415),  # Pune - Deccan Gymkhana
+    "600001": (13.0915, 80.2856),  # Chennai - George Town
+    "600020": (13.0012, 80.2565),  # Chennai - Adyar
+}
+
 # Deterministic PIN metadata for core test & service PINs (used first and as offline fallback).
 # Unknown valid 6-digit PINs still query India Post's live public API when network is available.
 LOCAL_PIN_DIRECTORY: dict[str, dict[str, Any]] = {
@@ -318,6 +337,92 @@ def ensure_default_pin_coverage_seeded(db: Session) -> None:
         db.commit()
 
 
+def get_pin_coordinates(pin_code: str | None) -> tuple[float, float] | None:
+    """Resolve locality/city coordinates for a 6-digit PIN code without using home-city fallback."""
+    if not pin_code:
+        return None
+    cleaned = pin_code.strip()
+    if cleaned in PIN_COORDINATES:
+        return PIN_COORDINATES[cleaned]
+    if PIN_CODE_RE.match(cleaned):
+        lookup = lookup_pincode(cleaned)
+        if lookup.found and lookup.city:
+            lat, lng = get_city_coordinates(lookup.city)
+            if lat is not None and lng is not None:
+                return (lat, lng)
+    return None
+
+
+def resolve_destination_coordinates(
+    *,
+    user: User | None,
+    restaurant: Restaurant | None,
+    delivery_lat: float | None = None,
+    delivery_lng: float | None = None,
+    delivery_pin_code: str | None = None,
+    delivery_city: str | None = None,
+    delivery_address_id: str | None = None,
+    db: Session | None = None,
+) -> tuple[float, float] | None:
+    """Resolve destination coordinates; returns None for explicitly unresolved PIN/city."""
+    if delivery_address_id and user is not None and db is not None:
+        addr = db.scalar(
+            select(UserAddress).where(
+                UserAddress.id == delivery_address_id,
+                UserAddress.user_id == user.id,
+            )
+        )
+        if addr is not None:
+            if addr.lat is not None and addr.lng is not None:
+                return (addr.lat, addr.lng)
+            pin_coords = get_pin_coordinates(addr.pin_code)
+            if pin_coords is not None:
+                return pin_coords
+            c_lat, c_lng = get_city_coordinates(addr.city)
+            if c_lat is not None and c_lng is not None:
+                return (c_lat, c_lng)
+            return None
+
+    if delivery_lat is not None and delivery_lng is not None:
+        return (delivery_lat, delivery_lng)
+
+    if delivery_pin_code and delivery_pin_code.strip():
+        return get_pin_coordinates(delivery_pin_code)
+
+    if delivery_city and delivery_city.strip():
+        c_lat, c_lng = get_city_coordinates(delivery_city)
+        if c_lat is not None and c_lng is not None:
+            if (
+                user is not None
+                and user.delivery_lat is not None
+                and user.delivery_lng is not None
+                and normalize_city(delivery_city) == normalize_city(user.city)
+            ):
+                return (user.delivery_lat, user.delivery_lng)
+            return (c_lat, c_lng)
+        return None
+
+    if user is not None:
+        same_city = (
+            restaurant is None
+            or normalize_city(user.city) == normalize_city(restaurant.city)
+        )
+        if same_city and user.delivery_lat is not None and user.delivery_lng is not None:
+            return (user.delivery_lat, user.delivery_lng)
+        if same_city:
+            c_lat, c_lng = get_city_coordinates(user.city)
+            if c_lat is not None and c_lng is not None:
+                return (c_lat, c_lng)
+
+    if restaurant is not None:
+        c_lat, c_lng = get_city_coordinates(restaurant.city)
+        if c_lat is not None and c_lng is not None:
+            return (c_lat, c_lng)
+        return (restaurant.lat, restaurant.lng)
+
+    return (12.9716, 77.5946)
+
+
 def format_address_string(
     *,
     house_flat_no: str,
@@ -410,7 +515,11 @@ def create_user_address(db: Session, user: User, payload: UserAddressCreateReque
     lat = payload.lat
     lng = payload.lng
     if lat is None or lng is None:
-        lat, lng = get_city_coordinates(city_clean)
+        pin_coords = get_pin_coordinates(payload.pin_code)
+        if pin_coords is not None:
+            lat, lng = pin_coords
+        else:
+            lat, lng = get_city_coordinates(city_clean)
 
     formatted = format_address_string(
         house_flat_no=payload.house_flat_no,

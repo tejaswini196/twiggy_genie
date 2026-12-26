@@ -318,3 +318,167 @@ def test_external_india_post_lookup_and_timeout_fallback(
     assert tbody["valid_format"] is True
     assert tbody["found"] is False
     assert "manually" in tbody["message"].lower()
+
+
+def test_cross_city_eta_does_not_produce_1220_minutes_and_matches_preview(
+    client: TestClient, db_session: Session
+) -> None:
+    _seed_sample_restaurants(db_session)
+    # 1. User default city Bengaluru, selected delivery city Hyderabad (city-only fallback)
+    blr_headers = _register_user(client, email="eta_blr@example.com", city="Bengaluru")
+    city_search = client.get("/api/restaurants?city=Hyderabad", headers=blr_headers)
+    assert city_search.status_code == 200
+    hyd_rest = city_search.json()["restaurants"][0]
+    assert hyd_rest["city"] == "Hyderabad"
+    assert hyd_rest["distance_km"] < 30.0
+    assert hyd_rest["eta_minutes"] < 90  # Not ~1,220 minutes!
+
+    # 2. User default city Bengaluru, selected PIN 500032 (without saving a Hyderabad address)
+    pin_search = client.get("/api/restaurants?pin_code=500032", headers=blr_headers)
+    assert pin_search.status_code == 200
+    pin_rest = pin_search.json()["restaurants"][0]
+    assert pin_rest["distance_km"] < 5.0  # Gachibowli PIN 500032 is near R-HYD-01
+    assert pin_rest["eta_minutes"] < 60
+
+    # 3. User default city Hyderabad, selected PIN 500032
+    hyd_headers = _register_user(client, email="eta_hyd@example.com", city="Hyderabad")
+    hyd_pin_search = client.get("/api/restaurants?pin_code=500032", headers=hyd_headers)
+    assert hyd_pin_search.status_code == 200
+    assert hyd_pin_search.json()["restaurants"][0]["eta_minutes"] == pin_rest["eta_minutes"]
+
+    # 4. Consistent ETA between discovery and order preview (and saved address override)
+    add_res = client.post(
+        "/api/cart/items",
+        headers=blr_headers,
+        json={"dish_id": "D-HYD-01", "quantity": 1, "delivery_pin_code": "500032"},
+    )
+    assert add_res.status_code == 200
+    prev_res = client.post(
+        "/api/orders/preview",
+        headers=blr_headers,
+        json={"delivery_pin_code": "500032", "delivery_address": "Plot 9, Gachibowli, Hyderabad"},
+    )
+    assert prev_res.status_code == 200
+    assert prev_res.json()["eta_minutes"] == pin_rest["eta_minutes"]
+    assert prev_res.json()["eta_minutes"] < 60
+
+    # 5. Saved address selection overrides default profile city coordinates
+    saved_res = client.post(
+        "/api/profile/addresses",
+        headers=blr_headers,
+        json={
+            "recipient_name": "Parents",
+            "mobile_number": "9876543210",
+            "pin_code": "500032",
+            "state": "Telangana",
+            "city": "Hyderabad",
+            "area_locality": "Gachibowli",
+            "house_flat_no": "12",
+            "building_street": "Cyber Road",
+            "address_type": "Work",
+            "is_default": False,
+        },
+    )
+    assert saved_res.status_code == 201
+    addr_id = saved_res.json()["id"]
+    prev_saved = client.post(
+        "/api/orders/preview",
+        headers=blr_headers,
+        json={"delivery_address_id": addr_id},
+    )
+    assert prev_saved.status_code == 200
+    assert prev_saved.json()["eta_minutes"] == pin_rest["eta_minutes"]
+
+    # 6. Restaurant outside delivery coverage (Bengaluru dish with Hyderabad PIN 500032) rejected
+    bad_add = client.post(
+        "/api/cart/items",
+        headers=blr_headers,
+        json={"dish_id": "D-BLR-01", "quantity": 1, "replace_cart": True, "delivery_pin_code": "500032"},
+    )
+    assert bad_add.status_code == 400
+    assert "does not deliver to PIN code 500032" in bad_add.json()["detail"]
+
+
+def test_unresolved_pin_destination_coordinate_fallback(
+    client: TestClient, db_session: Session
+) -> None:
+    from app.models.address import RestaurantPinCoverage
+    from app.models.restaurant import Restaurant
+    from app.models.user import User
+    from app.services.location_service import resolve_destination_coordinates
+
+    _seed_sample_restaurants(db_session)
+    headers = _register_user(client, email="unresolved@example.com", city="Bengaluru")
+
+    user = User(
+        id="u-blr",
+        email="u@example.com",
+        password_hash="x",
+        full_name="U",
+        city="Bengaluru",
+        delivery_address="MG Road, Bengaluru",
+        delivery_lat=12.9716,
+        delivery_lng=77.5946,
+        diet="veg",
+        allergens=[],
+    )
+    hyd_rest = Restaurant(
+        id="R-TEST-HYD",
+        name="Hyd Test",
+        city="Hyderabad",
+        cuisine="Biryani",
+        description="Test",
+        lat=17.4401,
+        lng=78.3489,
+        rating=4.5,
+        open_hours="10:00-22:00",
+        is_open=True,
+        price_band=2,
+    )
+    # 1. Unresolved explicit PIN returns None (never falls back to restaurant coords or 0 km / 5 min)
+    assert (
+        resolve_destination_coordinates(
+            user=user,
+            restaurant=hyd_rest,
+            delivery_pin_code="999999",
+        )
+        is None
+    )
+
+    # 2. Even if coverage is configured for an unresolved PIN (999999), discovery/cart return None ETA
+    #    and order preview rejects the unresolved destination instead of fabricating 0 km / 5 min ETA
+    db_session.add(
+        RestaurantPinCoverage(
+            restaurant_id="R-HYD-01",
+            pin_code="999999",
+            delivery_fee=35,
+            min_order_amount=0,
+            is_active=True,
+        )
+    )
+    db_session.commit()
+
+    disc = client.get("/api/restaurants?pin_code=999999", headers=headers)
+    assert disc.status_code == 200
+    rest_out = disc.json()["restaurants"][0]
+    assert rest_out["distance_km"] is None
+    assert rest_out["eta_minutes"] is None
+
+    add_res = client.post(
+        "/api/cart/items",
+        headers=headers,
+        json={"dish_id": "D-HYD-01", "quantity": 1, "delivery_pin_code": "999999"},
+    )
+    assert add_res.status_code == 200
+    cart_res = client.get("/api/cart?pin_code=999999", headers=headers)
+    assert cart_res.status_code == 200
+    assert cart_res.json()["distance_km"] is None
+    assert cart_res.json()["eta_minutes"] is None
+
+    prev_res = client.post(
+        "/api/orders/preview",
+        headers=headers,
+        json={"delivery_pin_code": "999999", "delivery_address": "Unknown Area, 999999"},
+    )
+    assert prev_res.status_code == 400
+    assert prev_res.json()["detail"]["code"] == "UNRESOLVED_DELIVERY_DESTINATION"

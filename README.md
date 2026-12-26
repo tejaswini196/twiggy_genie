@@ -195,19 +195,20 @@ Enforced in backend code (`backend/app/services/safety_service.py`, `order_servi
 ## 8. Running Tests
 
 ```powershell
-# Full Pytest Suite (Backend, Security, MCP Server & Genie Agent — 52 tests)
+# Full Pytest Suite (Backend, Security, MCP Server & Genie Agent — 63 tests)
 .\.venv\Scripts\python.exe -m pytest backend\tests mcp-server\tests genie-agent\tests -v
 
-# Frontend TypeScript check + Vite production build
+# Frontend TypeScript check + Vite production build + Playwright E2E smoke
 cd frontend
 npx tsc --noEmit
 npm run build
+npx playwright test
 ```
 
 **Latest Verified Results:**
-- Full Pytest Suite (`backend\tests`, `mcp-server\tests`, `genie-agent\tests`): **52 passed, 0 failed** (`59.07s`)
-- Frontend TypeScript (`npx tsc --noEmit`): **0 errors**
-- Vite Production Build (`npm run build`): **Succeeded** (`7.85s`)
+- Full Pytest Suite (`backend\tests`, `mcp-server\tests`, `genie-agent\tests`): **63 passed, 0 failed** (including Swiggy-style PIN/address coverage, cross-city ETA, Genie location context, and server-side JWT logout revocation)
+- Frontend TypeScript (`npx tsc --noEmit`) & Vite Build (`npm run build`): **0 errors**, **Succeeded**
+- Playwright Browser E2E (`frontend/e2e/smoke.spec.ts`): **1 passed** (previously verified against isolated local backend + Vite dev server)
 
 ---
 
@@ -235,14 +236,14 @@ Run reproducibly with separate modes (each writes its own Markdown + JSON report
 
 | Evaluation Mode | Intents / Scenarios | Passed | Violations | Avg Tool Calls | Avg Latency | Cost (USD) | Report |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `--mode mcp --limit 40` | 40 | **40 / 40 (100.0%)** | **0** | 1.80 | 1308.2 ms | $0.000000 | [mcp_report.md](evaluations/reports/mcp_report.md) |
+| `--mode mcp --limit 40` | 40 | **40 / 40 (100.0%)** | **0** | 1.80 | 874.2 ms | $0.000000 | [mcp_report.md](evaluations/reports/mcp_report.md) |
 | `--mode e2e` | 11 | **11 / 11 (100.0%)** | **0** | 2.00 | 1590.5 ms | $0.000000 | [e2e_report.md](evaluations/reports/e2e_report.md) |
-| `--mode llm --limit 5` (`gemini-3.5-flash-lite`) | 5 | **5 / 5 (100.0%)** | **0** | 2.20 | 8827.6 ms | $0.010524 | [llm_report.md](evaluations/reports/llm_report.md) |
+| `--mode llm --limit 5` (`gemini-3.5-flash-lite`) | 5 | **5 / 5 (100.0%)** | **0** | 2.40 | 9733.0 ms | $0.013983 | [llm_report.md](evaluations/reports/llm_report.md) |
 
-### Known Limitations
-- **Playwright Browser E2E Not Run**: No Playwright or browser DOM test runner is installed in `frontend/package.json` or `.venv`; frontend verification consists of `tsc --noEmit` and `vite build` alongside the 52 Python API/MCP/agent tests.
-- **Live LLM Evaluation Scope**: Live Gemini evaluation was executed on 5 intents (`--limit 5`) to bound external API latency and token cost (`--limit 40` is supported with the same command).
-- **Single Delivery Address & Stateless JWT**: The `users` table stores one `delivery_address` per user, and JWT logout is client-side without a server-side token revocation blocklist.
+### Implemented Production Features & Known Limitations
+- **Multi-Address, 6-Digit PIN Coverage & Server-Side JWT Revocation**: Implemented via `user_addresses`, `restaurant_pin_coverage`, `conversation_sessions.location_context`, and `revoked_tokens` (`POST /api/auth/logout`, Alembic migrations `0001`–`0006_revoked_tokens`).
+- **Live LLM Evaluation Scope**: Live Gemini evaluation was executed on 5 intents (`--limit 5`, limited run, not full 40) to bound external API latency and token cost (`--limit 40` is supported with the same command).
+- **Regional Browser TTS Voices**: `speechSynthesis` voice availability in regional Indian languages depends on the host OS/browser voice packs.
 
 ---
 

@@ -23,7 +23,11 @@ from app.schemas.order import (
 )
 from app.services.cart_service import build_cart_response, compute_cart_hash, get_or_create_cart
 from app.services.eta_service import resolve_user_coordinates
-from app.services.location_service import check_restaurant_pin_eligibility, get_active_user_address
+from app.services.location_service import (
+    check_restaurant_pin_eligibility,
+    get_active_user_address,
+    resolve_destination_coordinates,
+)
 from app.services.safety_service import check_dish_safety, check_restaurant_open
 
 LIFECYCLE_STEPS: tuple[str, ...] = (
@@ -186,6 +190,9 @@ def preview_order(
         delivery_address=resolved_address_text,
         delivery_lat=resolved_lat,
         delivery_lng=resolved_lng,
+        delivery_pin_code=resolved_pin,
+        delivery_address_id=resolved_address_id,
+        db=db,
     )
     if not cart_view.delivery_address.strip():
         raise HTTPException(
@@ -193,6 +200,14 @@ def preview_order(
             detail=_error_detail(
                 "MISSING_DELIVERY_ADDRESS",
                 "Delivery address is required before previewing or placing an order. Please provide your delivery address.",
+            ),
+        )
+    if cart_view.eta_minutes is None or cart_view.distance_km is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=_error_detail(
+                "UNRESOLVED_DELIVERY_DESTINATION",
+                "Unable to resolve coordinates for the selected delivery PIN code or city. Please select a valid locality or saved address.",
             ),
         )
 
@@ -337,7 +352,14 @@ def place_order(
         )
 
     cov = check_restaurant_pin_eligibility(db, restaurant.id, confirmation.delivery_pin_code)
-    current_view = build_cart_response(cart, user, delivery_address=confirmation.delivery_address)
+    current_view = build_cart_response(
+        cart,
+        user,
+        delivery_address=confirmation.delivery_address,
+        delivery_pin_code=confirmation.delivery_pin_code,
+        delivery_address_id=confirmation.delivery_address_id,
+        db=db,
+    )
     effective_fee = cov.delivery_fee if cov is not None else current_view.delivery_fee
     effective_total = current_view.subtotal + effective_fee
     current_hash = compute_cart_hash(
@@ -384,13 +406,22 @@ def place_order(
             detail=_error_detail("CONFIRMATION_ALREADY_USED", "This confirmation ID has already been used."),
         )
 
-    u_lat, u_lng = resolve_user_coordinates(
-        user.delivery_lat,
-        user.delivery_lng,
-        user.city,
-        restaurant.lat,
-        restaurant.lng,
+    coords = resolve_destination_coordinates(
+        user=user,
+        restaurant=restaurant,
+        delivery_pin_code=confirmation.delivery_pin_code,
+        delivery_address_id=confirmation.delivery_address_id,
+        db=db,
     )
+    if coords is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=_error_detail(
+                "UNRESOLVED_DELIVERY_DESTINATION",
+                "Unable to resolve coordinates for the selected delivery destination.",
+            ),
+        )
+    u_lat, u_lng = coords
 
     order_id = f"ORD-{secrets.token_hex(4).upper()}"
     order = Order(

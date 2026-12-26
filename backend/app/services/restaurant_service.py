@@ -19,8 +19,12 @@ from app.schemas.restaurant import (
     RestaurantSummaryResponse,
 )
 from app.services.constants import normalize_allergens, normalize_city
-from app.services.eta_service import compute_eta, resolve_user_coordinates
-from app.services.location_service import ensure_default_pin_coverage_seeded, validate_pin_code
+from app.services.eta_service import compute_eta
+from app.services.location_service import (
+    ensure_default_pin_coverage_seeded,
+    resolve_destination_coordinates,
+    validate_pin_code,
+)
 from app.services.safety_service import (
     check_allergen_safety,
     check_diet_compatibility,
@@ -30,15 +34,18 @@ from app.services.safety_service import (
 )
 
 
-def _coords_for_request(restaurant: Restaurant, user: User | None) -> tuple[float, float]:
-    if user is None:
-        return resolve_user_coordinates(None, None, restaurant.city, restaurant.lat, restaurant.lng)
-    return resolve_user_coordinates(
-        user.delivery_lat,
-        user.delivery_lng,
-        user.city,
-        restaurant.lat,
-        restaurant.lng,
+def _coords_for_request(
+    restaurant: Restaurant,
+    user: User | None,
+    *,
+    delivery_city: str | None = None,
+    delivery_pin_code: str | None = None,
+) -> tuple[float, float] | None:
+    return resolve_destination_coordinates(
+        user=user,
+        restaurant=restaurant,
+        delivery_city=delivery_city,
+        delivery_pin_code=delivery_pin_code,
     )
 
 
@@ -90,8 +97,8 @@ def _to_restaurant_summary(
     restaurant: Restaurant,
     *,
     user: User | None,
-    distance_km: float,
-    eta_minutes: int,
+    distance_km: float | None,
+    eta_minutes: int | None,
     safe_dish_count: int,
     matching_dishes: list[DishResponse],
     delivery_fee: int | None = None,
@@ -193,7 +200,12 @@ def search_restaurants(
 
     results: list[RestaurantSummaryResponse] = []
     for restaurant in restaurants:
-        u_lat, u_lng = _coords_for_request(restaurant, user)
+        coords = _coords_for_request(
+            restaurant,
+            user,
+            delivery_city=target_city,
+            delivery_pin_code=cleaned_pin,
+        )
         rest_name_match = (
             query_lc is not None
             and (
@@ -208,18 +220,22 @@ def search_restaurants(
         prep_values: list[int] = []
 
         for dish in restaurant.dishes:
-            eta_res = compute_eta(
-                prep_minutes=dish.prep_minutes,
-                restaurant_lat=restaurant.lat,
-                restaurant_lng=restaurant.lng,
-                user_lat=u_lat,
-                user_lng=u_lng,
+            eta_res = (
+                compute_eta(
+                    prep_minutes=dish.prep_minutes,
+                    restaurant_lat=restaurant.lat,
+                    restaurant_lng=restaurant.lng,
+                    user_lat=coords[0],
+                    user_lng=coords[1],
+                )
+                if coords is not None
+                else None
             )
             evaluated = _evaluate_dish_for_request(
                 dish,
                 effective_diet=effective_diet,
                 effective_allergens=effective_allergens,
-                eta_minutes=eta_res.eta_minutes,
+                eta_minutes=eta_res.eta_minutes if eta_res is not None else None,
             )
             if not evaluated.is_safe:
                 continue
@@ -233,7 +249,7 @@ def search_restaurants(
                 continue
             if max_spice is not None and dish.spice_level > max_spice:
                 continue
-            if max_eta is not None and eta_res.eta_minutes > max_eta:
+            if max_eta is not None and (eta_res is None or eta_res.eta_minutes > max_eta):
                 continue
             if query_lc is not None and not rest_name_match and query_lc not in dish.name.lower():
                 continue
@@ -250,19 +266,23 @@ def search_restaurants(
             continue
 
         median_prep = int(round(statistics.median(prep_values))) if prep_values else 15
-        rest_eta = compute_eta(
-            prep_minutes=median_prep,
-            restaurant_lat=restaurant.lat,
-            restaurant_lng=restaurant.lng,
-            user_lat=u_lat,
-            user_lng=u_lng,
+        rest_eta = (
+            compute_eta(
+                prep_minutes=median_prep,
+                restaurant_lat=restaurant.lat,
+                restaurant_lng=restaurant.lng,
+                user_lat=coords[0],
+                user_lng=coords[1],
+            )
+            if coords is not None
+            else None
         )
         # If matching dishes exist, sort best-rated / cheapest first
         matching_dishes.sort(key=lambda d: (-d.rating, d.price, d.eta_minutes or 999))
         display_eta = (
             min(d.eta_minutes for d in matching_dishes if d.eta_minutes is not None)
-            if matching_dishes and max_eta is not None
-            else rest_eta.eta_minutes
+            if matching_dishes and max_eta is not None and any(d.eta_minutes is not None for d in matching_dishes)
+            else (rest_eta.eta_minutes if rest_eta is not None else None)
         )
 
         cov_row = coverage_map.get(restaurant.id)
@@ -270,7 +290,7 @@ def search_restaurants(
             _to_restaurant_summary(
                 restaurant,
                 user=user,
-                distance_km=rest_eta.distance_km,
+                distance_km=rest_eta.distance_km if rest_eta is not None else None,
                 eta_minutes=display_eta,
                 safe_dish_count=len(safe_dishes),
                 matching_dishes=matching_dishes[:5],
@@ -304,14 +324,18 @@ def get_restaurant_detail(
             detail=f"Restaurant '{restaurant_id}' not found.",
         )
 
-    u_lat, u_lng = _coords_for_request(restaurant, user)
+    coords = _coords_for_request(restaurant, user)
     prep_values = [d.prep_minutes for d in restaurant.dishes] or [15]
-    rest_eta = compute_eta(
-        prep_minutes=int(round(statistics.median(prep_values))),
-        restaurant_lat=restaurant.lat,
-        restaurant_lng=restaurant.lng,
-        user_lat=u_lat,
-        user_lng=u_lng,
+    rest_eta = (
+        compute_eta(
+            prep_minutes=int(round(statistics.median(prep_values))),
+            restaurant_lat=restaurant.lat,
+            restaurant_lng=restaurant.lng,
+            user_lat=coords[0],
+            user_lng=coords[1],
+        )
+        if coords is not None
+        else None
     )
     effective_diet = user.diet if user is not None else None
     effective_allergens = normalize_allergens(user.allergens) if user is not None else []
@@ -328,8 +352,8 @@ def get_restaurant_detail(
     return _to_restaurant_summary(
         restaurant,
         user=user,
-        distance_km=rest_eta.distance_km,
-        eta_minutes=rest_eta.eta_minutes,
+        distance_km=rest_eta.distance_km if rest_eta is not None else None,
+        eta_minutes=rest_eta.eta_minutes if rest_eta is not None else None,
         safe_dish_count=safe_count,
         matching_dishes=[],
     )
@@ -400,8 +424,8 @@ def get_restaurant_menu(
     summary = _to_restaurant_summary(
         restaurant,
         user=user,
-        distance_km=rest_eta.distance_km,
-        eta_minutes=rest_eta.eta_minutes,
+        distance_km=rest_eta.distance_km if rest_eta is not None else None,
+        eta_minutes=rest_eta.eta_minutes if rest_eta is not None else None,
         safe_dish_count=safe_count,
         matching_dishes=[],
     )
